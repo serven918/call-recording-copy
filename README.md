@@ -11,7 +11,7 @@
 
 ## 发布新版本（给维护者）
 1. 修改 `app/build.gradle.kts` 的 `versionCode`（加 1）和 `versionName`，在 `Changelog.kt` 最上面加这一版的更新内容
-2. 编译 APK，放到 `apk/CallTranscript-v版本号.apk`；`apk` 文件夹只保留最新的 3 个版本，超过时删掉最老的
+2. 编译 APK，放到 `apk/CallTranscript-v版本号.apk`；`apk` 文件夹只保留最新的 2 个版本，超过时删掉最老的
 3. 修改根目录 `version.json`：`versionCode`、`versionName`、`apk` 路径、`notes` 更新内容
 4. 提交并推送，App 里「检查更新」就能看到
 
