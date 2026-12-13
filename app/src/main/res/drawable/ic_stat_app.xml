@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知栏小图标：和 App 图标同一个图案（电话听筒 + 文字横线），系统要求单色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="44" android:viewportHeight="44">
+    <group android:translateX="-32" android:translateY="-32">
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M40.6,34c1.2,0 2.2,0.8 2.6,1.9l2.6,7.9c0.3,1 0,2.1 -0.8,2.8l-3.6,3.1c2.2,4.6 5.9,8.3 10.5,10.5l3.1,-3.6c0.7,-0.8 1.8,-1.1 2.8,-0.8l7.9,2.6c1.1,0.4 1.9,1.4 1.9,2.6v6.2c0,1.5 -1.2,2.8 -2.8,2.8C47.9,70 34,56.1 34,39v0c0,-1.6 1.2,-2.8 2.8,-2.8z" />
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M56,36h18v3.5h-18zM56,43.5h14v3.5h-14zM62,51h12v3.5h-12z" />
+    </group>
+</vector>

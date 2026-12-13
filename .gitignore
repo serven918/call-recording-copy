@@ -1,0 +1,19 @@
+# 编译产物
+build/
+app/build/
+.gradle/
+*.apk
+# 例外：apk 文件夹里放给手机安装的正式版本
+!apk/*.apk
+*.aab
+
+# 本机配置
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# 签名文件：不要上传
+*.keystore
+*.jks
+.kotlin/

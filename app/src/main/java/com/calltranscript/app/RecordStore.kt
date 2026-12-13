@@ -1,0 +1,151 @@
+package com.calltranscript.app
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * 一句识别结果。lang = 语言代码（ko 韩 / zh 中 / en 英 / ja 日 …）；offsetMs = 在录音中的时间点；
+ * trans = 译文：中文句子 → 韩文译文；其他语言 → 中文译文
+ */
+data class Segment(val offsetMs: Long, val lang: String, val text: String, val trans: String? = null) {
+    private val t get() = trans?.takeIf { it.isNotBlank() }
+
+    /** 大字显示的一行：始终是中文（中文原话，或其他语言的中文译文） */
+    fun mainLine(translated: Boolean): String =
+        if (!translated || lang == "zh") text else t ?: text
+
+    /** 小字显示的一行：其他语言显示原话；中文显示韩文译文 */
+    fun subLine(translated: Boolean): String? = when {
+        !translated -> null
+        lang == "zh" -> t?.let { "韩文：$it" }
+        t == null -> "$text（还没翻译，点「重新识别」）"
+        else -> text
+    }
+}
+
+data class CallRecord(
+    val id: Long,              // 通话录音时间（毫秒），同时作为文件名
+    val title: String,         // 录音文件名（三星会带上联系人 / 号码）
+    val durationMs: Long,
+    val segments: List<Segment>,
+    val src: String? = null,     // 原始录音地址（用于重新识别）
+    val engine: String = "offline",     // online = 在线识别；offline = 旧版离线识别（可重新识别）
+    val translated: Boolean = true,     // false = 只识别模式（不翻译）
+    val audioDeleted: Boolean = false,  // 手机里的录音文件已被删除（文字记录保留）
+) {
+    fun toPlainText(): String = buildString {
+        appendLine(title)
+        segments.forEach { s ->
+            appendLine("${formatOffset(s.offsetMs)} [${langLabel(s.lang)}] ${s.mainLine(translated)}")
+            s.subLine(translated)?.let { appendLine("        $it") }
+        }
+    }.trim()
+}
+
+/** 语言代码 → 中文简称（主流语言） */
+fun langLabel(lang: String) = when (lang) {
+    "ko" -> "韩"; "zh" -> "中"; "en" -> "英"; "ja" -> "日"; "vi" -> "越"; "th" -> "泰"
+    "ru" -> "俄"; "fr" -> "法"; "de" -> "德"; "es" -> "西"; "pt" -> "葡"; "it" -> "意"
+    "ar" -> "阿"; "hi" -> "印地"; "bn" -> "孟"; "ur" -> "乌尔都"; "fa" -> "波斯"; "tr" -> "土"
+    "id" -> "印尼"; "ms" -> "马来"; "tl", "fil" -> "菲"; "km" -> "柬"; "lo" -> "老"; "my" -> "缅"
+    "ne" -> "尼泊尔"; "si" -> "僧伽罗"; "ta" -> "泰米尔"; "mn" -> "蒙"; "kk" -> "哈萨克"
+    "uz" -> "乌兹"; "ky" -> "吉尔吉斯"; "uk" -> "乌克兰"; "pl" -> "波兰"; "nl" -> "荷"
+    "sv" -> "瑞典"; "el" -> "希腊"; "he" -> "希伯来"; "cs" -> "捷克"; "ro" -> "罗"
+    "hu" -> "匈"; "sw" -> "斯瓦希里"; "yue" -> "粤"
+    else -> lang.uppercase()
+}
+
+fun formatOffset(ms: Long): String {
+    val sec = ms / 1000
+    return "%02d:%02d".format(sec / 60, sec % 60)
+}
+
+/** 每条记录保存为 files/records/<id>.json */
+object RecordStore {
+    private lateinit var dir: File
+    private val _records = MutableStateFlow<List<CallRecord>>(emptyList())
+    val records: StateFlow<List<CallRecord>> = _records
+
+    fun init(ctx: Context) {
+        dir = File(ctx.filesDir, "records").apply { mkdirs() }
+        reload()
+    }
+
+    @Synchronized
+    fun reload() {
+        _records.value = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
+            .mapNotNull { runCatching { parse(JSONObject(it.readText())) }.getOrNull() }
+            .sortedByDescending { it.id }
+    }
+
+    @Synchronized
+    fun save(r: CallRecord) {
+        var id = r.id
+        while (File(dir, "$id.json").exists()) id++   // 同一时间的两个录音
+        write(id, r)
+    }
+
+    /** 覆盖已有记录（补翻译时用） */
+    @Synchronized
+    fun update(r: CallRecord) {
+        if (File(dir, "${r.id}.json").exists()) write(r.id, r)
+    }
+
+    private fun write(id: Long, r: CallRecord) {
+        val arr = JSONArray()
+        r.segments.forEach {
+            val o = JSONObject().put("t", it.offsetMs).put("lang", it.lang).put("text", it.text)
+            if (it.trans != null) o.put("tr", it.trans)
+            arr.put(o)
+        }
+        val json = JSONObject().put("id", id).put("title", r.title)
+            .put("duration", r.durationMs).put("segments", arr)
+            .put("engine", r.engine)
+            .put("translated", r.translated)
+            .put("audioDeleted", r.audioDeleted)
+        if (r.src != null) json.put("src", r.src)
+        File(dir, "$id.json").writeText(json.toString())
+        reload()
+    }
+
+    @Synchronized
+    fun delete(id: Long) {
+        File(dir, "$id.json").delete()
+        reload()
+    }
+
+    @Synchronized
+    fun deleteMany(ids: Collection<Long>) {
+        ids.forEach { File(dir, "$it.json").delete() }
+        reload()
+    }
+
+    @Synchronized
+    fun deleteAll() {
+        dir.listFiles()?.forEach { it.delete() }
+        reload()
+    }
+
+    private fun parse(o: JSONObject): CallRecord {
+        val arr = o.getJSONArray("segments")
+        val segs = (0 until arr.length()).map {
+            val s = arr.getJSONObject(it)
+            Segment(s.getLong("t"), s.getString("lang"), s.getString("text"),
+                when {
+                    s.has("tr") -> s.getString("tr")
+                    s.has("zh") -> s.getString("zh")      // 旧版字段
+                    else -> null
+                })
+        }
+        return CallRecord(o.getLong("id"), o.optString("title", "通话录音"),
+            o.optLong("duration", 0), segs,
+            src = if (o.has("src")) o.getString("src") else null,
+            engine = o.optString("engine", "offline"),
+            translated = o.optBoolean("translated", true),
+            audioDeleted = o.optBoolean("audioDeleted", false))
+    }
+}
