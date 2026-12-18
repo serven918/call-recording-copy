@@ -3,6 +3,11 @@ package com.calltranscript.app
 /** 应用内「更新记录」：每次更新都在最上面加一条 */
 object Changelog {
     val entries: List<Pair<String, List<String>>> = listOf(
+        "2.6" to listOf(
+            "点通话记录里的某一句，只播放这一句，播完自动停止（不再继续往下播）",
+            "正在播放的那一句会高亮，再点一次可以停止",
+            "「播放录音」按钮仍然从头（或当前位置）连续播放",
+        ),
         "2.5" to listOf(
             "「设置 → 关于」新增「检查更新」：发现新版本时显示更新内容，一键下载并安装",
             "每天自动检查一次新版本，有新版本时「设置」旁边显示红点",

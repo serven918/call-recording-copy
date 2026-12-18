@@ -1083,6 +1083,14 @@ private fun RecordCard(
     fun playAt(ms: Int) {
         if (!AudioPlayer.play(ctx, r, ms)) Toast.makeText(ctx, "找不到录音文件（可能已删除）", Toast.LENGTH_SHORT).show()
     }
+    /** 点一句：只播放这一句（到下一句开始前停止） */
+    fun playSentence(i: Int) {
+        val start = r.segments[i].offsetMs.toInt()
+        val next = r.segments.getOrNull(i + 1)?.offsetMs?.toInt()
+        val end = if (next != null && next > start) next + 250 else Int.MAX_VALUE   // 最后一句播到结尾
+        if (!AudioPlayer.playSegment(ctx, r, start, end))
+            Toast.makeText(ctx, "找不到录音文件（可能已删除）", Toast.LENGTH_SHORT).show()
+    }
     // 各语言句数，例如「韩 12 · 中 30」
     val counts = r.segments.groupingBy { it.lang }.eachCount().entries
         .sortedByDescending { it.value }
@@ -1148,13 +1156,17 @@ private fun RecordCard(
                                 fontSize = 11.sp, color = Color.Gray)
                         }
                     }
-                    Text("点任意一句可以从那句开始播放", fontSize = 11.sp, color = Color.Gray)
+                    Text("点任意一句只播放那一句", fontSize = 11.sp, color = Color.Gray)
                 }
                 Spacer(Modifier.height(6.dp))
-                r.segments.forEach { s ->
-                    Box(Modifier.fillMaxWidth().clickable(enabled = !r.audioDeleted) {
-                        playAt(s.offsetMs.toInt())
-                    }) { SegmentRow(s, r.translated) }
+                r.segments.forEachIndexed { i, s ->
+                    // 正在单句播放的那一句高亮
+                    val active = isMine && player.playing && player.segStartMs == s.offsetMs.toInt()
+                    Box(Modifier.fillMaxWidth()
+                        .background(if (active) Color(0xFFE8F0FE) else Color.Transparent, RoundedCornerShape(6.dp))
+                        .clickable(enabled = !r.audioDeleted) {
+                            if (active) AudioPlayer.pause() else playSentence(i)
+                        }) { SegmentRow(s, r.translated) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = {

@@ -14,20 +14,48 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** 播放通话录音（同一时间只播放一条） */
 object AudioPlayer {
+    /** stopAtMs >= 0：只播放一句，播到这个时间自动停 */
     data class State(val recordId: Long = -1, val playing: Boolean = false,
-                     val positionMs: Int = 0, val durationMs: Int = 0)
+                     val positionMs: Int = 0, val durationMs: Int = 0,
+                     val segStartMs: Int = -1, val stopAtMs: Int = -1)
 
     private var player: MediaPlayer? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** 只播一句时，每 50 毫秒检查一次是否播到这句结尾 */
+    private val stopChecker = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            val st = _state.value
+            if (st.stopAtMs < 0 || !p.isPlaying) return
+            if (p.currentPosition >= st.stopAtMs) {
+                p.pause()
+                _state.value = st.copy(playing = false, positionMs = p.currentPosition, stopAtMs = -1, segStartMs = -1)
+            } else {
+                handler.postDelayed(this, 50)
+            }
+        }
+    }
+
+    /** 只播放一句：从 startMs 播到 endMs 自动停止 */
+    fun playSegment(ctx: Context, rec: CallRecord, startMs: Int, endMs: Int): Boolean {
+        if (!play(ctx, rec, startMs)) return false
+        _state.value = _state.value.copy(segStartMs = startMs, stopAtMs = endMs)
+        handler.removeCallbacks(stopChecker)
+        handler.post(stopChecker)
+        return true
+    }
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
 
     /** 播放某条记录的录音；startMs >= 0 时从指定时间开始（点句子跳到那一句） */
     fun play(ctx: Context, rec: CallRecord, startMs: Int = -1): Boolean {
+        handler.removeCallbacks(stopChecker)
         val cur = _state.value
         if (cur.recordId == rec.id && player != null) {
             if (startMs >= 0) player!!.seekTo(startMs)
             player!!.start()
-            _state.value = cur.copy(playing = true)
+            _state.value = cur.copy(playing = true, stopAtMs = -1, segStartMs = -1)
             return true
         }
         stop()
@@ -53,8 +81,9 @@ object AudioPlayer {
     }
 
     fun pause() {
+        handler.removeCallbacks(stopChecker)
         player?.takeIf { it.isPlaying }?.pause()
-        _state.value = _state.value.copy(playing = false)
+        _state.value = _state.value.copy(playing = false, stopAtMs = -1, segStartMs = -1)
     }
 
     fun seekTo(ms: Int) {
@@ -69,6 +98,7 @@ object AudioPlayer {
     }
 
     fun stop() {
+        handler.removeCallbacks(stopChecker)
         player?.runCatching { stop(); release() }
         player = null
         _state.value = State()
