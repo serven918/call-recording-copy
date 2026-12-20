@@ -54,13 +54,47 @@ object Prefs {
     fun seenVersion(ctx: Context) = sp(ctx).getString("seen_version", "") ?: ""
     fun setSeenVersion(ctx: Context, v: String) = sp(ctx).edit().putString("seen_version", v).apply()
 
-    /** 自动重试 10 次仍失败的录音（不再自动识别，点「立即重试」才会再试） */
-    fun failed(ctx: Context): Set<String> = sp(ctx).getStringSet("failed", emptySet())!!
-    fun markFailed(ctx: Context, key: String) {
-        val s = failed(ctx).toMutableSet().apply { add(key) }
-        sp(ctx).edit().putStringSet("failed", s).apply()
+    /**
+     * 识别 / 翻译失败的录音：记下最后一次尝试的时间，每隔 1 小时自动再试一次，直到成功。
+     * 存成 JSON：{ 录音 key: 最后尝试时间(毫秒) }
+     */
+    const val RETRY_INTERVAL_MS = 3_600_000L
+
+    private fun failedMap(ctx: Context): org.json.JSONObject {
+        val o = runCatching { org.json.JSONObject(sp(ctx).getString("failed_at", "{}")!!) }
+            .getOrDefault(org.json.JSONObject())
+        // 旧版本的失败列表：迁移过来，马上可以重试
+        sp(ctx).getStringSet("failed", null)?.forEach { if (!o.has(it)) o.put(it, 0L) }
+        return o
     }
-    fun clearFailed(ctx: Context) = sp(ctx).edit().remove("failed").apply()
+    private fun saveFailed(ctx: Context, o: org.json.JSONObject) =
+        sp(ctx).edit().putString("failed_at", o.toString()).remove("failed").apply()
+
+    fun failed(ctx: Context): Set<String> = failedMap(ctx).keys().asSequence().toSet()
+    fun markFailed(ctx: Context, key: String) =
+        saveFailed(ctx, failedMap(ctx).put(key, System.currentTimeMillis()))
+    fun unmarkFailed(ctx: Context, key: String) {
+        val o = failedMap(ctx)
+        if (o.has(key)) { o.remove(key); saveFailed(ctx, o) }
+    }
+    /** 失败后已经过了 1 小时，可以再自动试一次 */
+    fun failedDue(ctx: Context, key: String): Boolean {
+        val o = failedMap(ctx)
+        return !o.has(key) || System.currentTimeMillis() - o.optLong(key, 0) >= RETRY_INTERVAL_MS
+    }
+    /** 「立即重试」：所有失败的录音马上可以重试 */
+    fun clearFailed(ctx: Context) {
+        val o = failedMap(ctx)
+        o.keys().asSequence().toList().forEach { o.put(it, 0L) }
+        saveFailed(ctx, o)
+    }
+
+    /** 已识别但有句子没翻译成功的记录：上次自动补翻译的时间（也是每 1 小时一次） */
+    fun fixDue(ctx: Context, id: Long): Boolean =
+        System.currentTimeMillis() - sp(ctx).getLong("fix_at_$id", 0) >= RETRY_INTERVAL_MS
+    fun markFix(ctx: Context, id: Long) = sp(ctx).edit().putLong("fix_at_$id", System.currentTimeMillis())
+        .putInt("fix_n_$id", fixCount(ctx, id) + 1).apply()
+    fun fixCount(ctx: Context, id: Long) = sp(ctx).getInt("fix_n_$id", 0)
 
     /** 只自动处理这个时间之后的录音（第一次打开开关的时间），旧录音可手动导入 */
     fun since(ctx: Context) = sp(ctx).getLong("since", 0L)

@@ -82,11 +82,13 @@ object Scanner {
     }
 
     /** 开关打开之后产生、还没识别的录音 */
+    /** 待识别的录音：新录音 + 失败后已满 1 小时、该自动重试的录音 */
     fun pending(ctx: Context): List<Recording> {
         val since = Prefs.since(ctx)
-        val done = Prefs.processed(ctx) + Prefs.failed(ctx)
-        return findCallRecordings(ctx).filter { it.dateMs >= since && it.key !in done }
-            .sortedBy { it.dateMs }
+        val done = Prefs.processed(ctx)
+        return findCallRecordings(ctx).filter {
+            it.dateMs >= since && it.key !in done && Prefs.failedDue(ctx, it.key)
+        }.sortedBy { it.dateMs }
     }
 
     /**
@@ -95,13 +97,28 @@ object Scanner {
      */
     fun processNew(ctx: Context, isCancelled: () -> Boolean = { false }): Boolean {
         if (!Prefs.isEnabled(ctx) || !Engine.hasKey(ctx)) return false
-        val failed = Prefs.failed(ctx)
         var needRetry = false
-        for (r in pending(ctx).filter { it.key !in failed }) {
+        for (r in pending(ctx)) {
             if (isCancelled()) return true
             if (!process(ctx, r, notify = true)) needRetry = true
         }
+        if (!isCancelled()) fixMissingTranslations(ctx)
         return needRetry
+    }
+
+    /** 已识别、但有句子翻译失败（没有译文）的记录：每隔 1 小时自动重新翻译一次 */
+    private fun fixMissingTranslations(ctx: Context) {
+        if (!Engine.canTranslate(ctx) || !isOnline(ctx)) return
+        val todo = RecordStore.records.value.filter { r ->
+            r.translated && r.engine == "online" && !r.audioDeleted &&
+                r.segments.any { it.lang != "zh" && it.trans.isNullOrBlank() } &&
+                Prefs.fixDue(ctx, r.id) && Prefs.fixCount(ctx, r.id) < 3   // 每条最多自动补 3 次，避免浪费额度
+        }.take(3)                                   // 每次最多补 3 条，避免一次占用太久
+        for (r in todo) {
+            Prefs.markFix(ctx, r.id)
+            Log.i(TAG, "auto re-translate ${r.title}")
+            rerun(ctx, r, retries = 2)
+        }
     }
 
     /** 手动导入任意录音文件 */
@@ -116,20 +133,20 @@ object Scanner {
     private val RETRY_WAIT_SEC = intArrayOf(5, 10, 15, 20, 30, 30, 45, 60, 60, 60)
 
     /** 识别失败时自动重新识别，最多 MAX_RETRY 次；没网或不可重试的错误立即停止 */
-    private fun <T> withRetries(ctx: Context, title: String, block: () -> T): T {
+    private fun <T> withRetries(ctx: Context, title: String, maxRetry: Int = MAX_RETRY, block: () -> T): T {
         var retry = 0
         while (true) {
             try {
                 return block()
             } catch (e: Exception) {
                 val retryable = e !is Gemini.ApiException || e.retryable
-                if (!retryable || retry >= MAX_RETRY || !isOnline(ctx)) throw e
+                if (!retryable || retry >= maxRetry || !isOnline(ctx)) throw e
                 val wait = RETRY_WAIT_SEC[retry]
                 retry++
                 Log.w(TAG, "retry $retry/$MAX_RETRY after ${wait}s", e)
                 _lastError.value = "「$title」识别失败：${friendly(e)}"
                 for (sec in wait downTo 1) {
-                    _status.value = Status.Working(title, "识别失败，${sec} 秒后第 $retry/$MAX_RETRY 次重新识别")
+                    _status.value = Status.Working(title, "识别失败，${sec} 秒后第 $retry/$maxRetry 次重新识别")
                     Thread.sleep(1000)
                 }
             }
@@ -146,10 +163,13 @@ object Scanner {
             }
             try {
                 val translate = Prefs.translate(ctx) && Engine.canTranslate(ctx)
-                val segs = withRetries(ctx, r.title) { recognize(ctx, r.uri, r.title, translate) }
+                // 第一次失败时连续重试 10 次；之后每小时自动重试时只快速试 3 次
+                val retries = if (r.key in Prefs.failed(ctx)) 3 else MAX_RETRY
+                val segs = withRetries(ctx, r.title, retries) { recognize(ctx, r.uri, r.title, translate) }
                 RecordStore.save(CallRecord(r.dateMs, r.title, durationOf(ctx, r.uri), segs,
                     src = r.uri.toString(), engine = "online", translated = translate))
                 Prefs.markProcessed(ctx, r.key)
+                Prefs.unmarkFailed(ctx, r.key)
                 _lastError.value = null
                 if (notify) notifyDone(ctx, r.title, segs.size)
                 return true
@@ -159,10 +179,16 @@ object Scanner {
                     _lastError.value = "「${r.title}」识别失败：连不上 Google 服务器，请检查网络，联网后会自动识别"
                     return false
                 }
-                val retryable = e !is Gemini.ApiException || e.retryable
-                _lastError.value = "「${r.title}」识别失败：${friendly(e)}" +
-                    if (retryable) "（已自动重试 $MAX_RETRY 次）" else ""
-                if (r.key.startsWith("media:")) Prefs.markFailed(ctx, r.key)
+                // 录音格式不支持、文件太大：再试也不会成功，不再自动重试
+                val permanent = e is Gemini.ApiException && (e.code == 400 || e.code == 413 ||
+                    e.message.orEmpty().contains("不支持"))
+                if (permanent) {
+                    _lastError.value = "「${r.title}」无法识别：${friendly(e)}"
+                    if (r.key.startsWith("media:")) { Prefs.markProcessed(ctx, r.key); Prefs.unmarkFailed(ctx, r.key) }
+                } else {
+                    _lastError.value = "「${r.title}」识别失败：${friendly(e)}（1 小时后自动重新识别）"
+                    if (r.key.startsWith("media:")) Prefs.markFailed(ctx, r.key)
+                }
                 return true
             } finally {
                 _status.value = Status.Idle
@@ -181,14 +207,14 @@ object Scanner {
      * 用当前模式重新识别一条已有记录（旧版离线识别的记录用这个变准）。
      * 旧记录没有保存录音地址时，按文件名在通话录音里查找。
      */
-    fun rerun(ctx: Context, rec: CallRecord) {
+    fun rerun(ctx: Context, rec: CallRecord, retries: Int = MAX_RETRY) {
         synchronized(lock) {
             try {
                 if (!isOnline(ctx)) throw IllegalStateException("没有网络，请联网后再试")
                 val uri = audioUri(ctx, rec)
                     ?: throw IllegalStateException("找不到原始录音文件，可能已被删除")
                 val translate = Prefs.mode(ctx) != Prefs.MODE_RECOGNIZE && Engine.canTranslate(ctx)
-                val segs = withRetries(ctx, rec.title) { recognize(ctx, uri, rec.title, translate) }
+                val segs = withRetries(ctx, rec.title, retries) { recognize(ctx, uri, rec.title, translate) }
                 RecordStore.update(rec.copy(segments = segs, src = uri.toString(), engine = "online",
                     translated = translate))
                 _lastError.value = null

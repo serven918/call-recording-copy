@@ -341,7 +341,7 @@ private fun MainScreen(resumeTick: Int) {
         // ---------- 错误 / 排队 + 立即重试 ----------
         val notice = when {
             lastError != null -> lastError
-            failedCount > 0 -> "有 $failedCount 个录音自动重试 ${Scanner.MAX_RETRY} 次后仍识别失败"
+            failedCount > 0 -> "有 $failedCount 个录音识别失败，每隔 1 小时会自动重新识别"
             enabled && pendingCount > 0 && !online -> "没有网络：$pendingCount 个录音等待联网后自动识别"
             enabled && pendingCount > 0 -> "有 $pendingCount 个录音等待识别"
             else -> null
