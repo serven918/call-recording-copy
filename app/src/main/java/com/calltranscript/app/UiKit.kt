@@ -1,5 +1,17 @@
 package com.calltranscript.app
 
+import android.content.Context
+import androidx.activity.enableEdgeToEdge
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -24,39 +36,95 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** 统一配色 */
-object Ui {
-    val Primary = Color(0xFF1F6FEB)
-    val PrimarySoft = Color(0xFFE6EFFD)
-    val Bg = Color(0xFFF4F6FA)
-    val Card = Color.White
-    val Ink = Color(0xFF1B1F27)        // 主要文字
-    val Sub = Color(0xFF6B7280)        // 次要文字
-    val Faint = Color(0xFF9AA1AD)      // 更弱的文字
-    val Line = Color(0xFFEDEFF3)       // 分隔线
-    val Green = Color(0xFF16A34A)
-    val GreenSoft = Color(0xFFE7F6EC)
-    val Red = Color(0xFFDC2626)
-    val RedSoft = Color(0xFFFDECEC)
-    val Amber = Color(0xFFB45309)
-    val AmberSoft = Color(0xFFFFF4E0)
+/** 外观设置：深色模式（跟随系统 / 浅色 / 深色）+ 动态取色（跟随壁纸，安卓 12+） */
+object ThemePrefs {
+    const val SYSTEM = "system"; const val LIGHT = "light"; const val DARK = "dark"
+    private val _mode = MutableStateFlow(SYSTEM)
+    private val _dynamic = MutableStateFlow(true)
+    val mode: StateFlow<String> = _mode
+    val dynamic: StateFlow<Boolean> = _dynamic
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    val colorScheme = lightColorScheme(
-        primary = Primary,
-        onPrimary = Color.White,
-        primaryContainer = PrimarySoft,
-        onPrimaryContainer = Color(0xFF0B3D91),
-        secondaryContainer = PrimarySoft,          // 分段按钮选中时的底色
-        onSecondaryContainer = Color(0xFF0B3D91),
-        background = Bg,
-        surface = Card,
-        surfaceVariant = Color(0xFFF0F2F6),
-        outline = Color(0xFFCBD2DC),
-        outlineVariant = Line,
-        error = Red,
+    fun init(ctx: Context) {
+        _mode.value = sp(ctx).getString("theme_mode", SYSTEM) ?: SYSTEM
+        _dynamic.value = sp(ctx).getBoolean("theme_dynamic", true)
+    }
+    fun setMode(ctx: Context, m: String) { _mode.value = m; sp(ctx).edit().putString("theme_mode", m).apply() }
+    fun setDynamic(ctx: Context, d: Boolean) { _dynamic.value = d; sp(ctx).edit().putBoolean("theme_dynamic", d).apply() }
+    val dynamicSupported get() = Build.VERSION.SDK_INT >= 31
+}
+
+val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/** App 主题：Material Design 3，支持深色模式和动态取色；状态栏 / 导航栏图标颜色跟着变 */
+@Composable
+fun AppTheme(content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val mode by ThemePrefs.mode.collectAsState()
+    val dynamic by ThemePrefs.dynamic.collectAsState()
+    val dark = when (mode) { ThemePrefs.DARK -> true; ThemePrefs.LIGHT -> false; else -> isSystemInDarkTheme() }
+    val scheme = when {
+        dynamic && ThemePrefs.dynamicSupported -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dark -> Ui.darkScheme
+        else -> Ui.lightScheme
+    }
+    val activity = ctx as? androidx.activity.ComponentActivity
+    LaunchedEffect(dark) {
+        val t = android.graphics.Color.TRANSPARENT
+        val style = if (dark) androidx.activity.SystemBarStyle.dark(t) else androidx.activity.SystemBarStyle.light(t, t)
+        activity?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
+    CompositionLocalProvider(LocalDarkTheme provides dark) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
+}
+
+/** 统一配色：都从当前主题取，浅色 / 深色 / 动态取色自动适配 */
+object Ui {
+    val lightScheme = lightColorScheme(
+        primary = Color(0xFF1F6FEB), onPrimary = Color.White,
+        primaryContainer = Color(0xFFDCE8FD), onPrimaryContainer = Color(0xFF0B3D91),
+        secondaryContainer = Color(0xFFDCE8FD), onSecondaryContainer = Color(0xFF0B3D91),
+        background = Color(0xFFF4F6FA), surface = Color(0xFFF4F6FA),
+        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F8FB),
+        surfaceContainer = Color(0xFFEFF2F7), surfaceContainerHigh = Color(0xFFE9ECF2),
+        surfaceContainerHighest = Color(0xFFE3E7EE),
+        onSurface = Color(0xFF1B1F27), onSurfaceVariant = Color(0xFF5F6673),
+        outline = Color(0xFF9AA1AD), outlineVariant = Color(0xFFE3E6EC), error = Color(0xFFDC2626),
+    )
+    val darkScheme = darkColorScheme(
+        primary = Color(0xFF9DC1FF), onPrimary = Color(0xFF0B2E66),
+        primaryContainer = Color(0xFF1D3C73), onPrimaryContainer = Color(0xFFDCE8FD),
+        secondaryContainer = Color(0xFF1D3C73), onSecondaryContainer = Color(0xFFDCE8FD),
+        background = Color(0xFF111318), surface = Color(0xFF111318),
+        surfaceContainerLowest = Color(0xFF0C0E12), surfaceContainerLow = Color(0xFF191C21),
+        surfaceContainer = Color(0xFF1D2026), surfaceContainerHigh = Color(0xFF23272E),
+        surfaceContainerHighest = Color(0xFF2D3139),
+        onSurface = Color(0xFFE3E6EC), onSurfaceVariant = Color(0xFFA9B0BC),
+        outline = Color(0xFF7C8492), outlineVariant = Color(0xFF30343C), error = Color(0xFFF87171),
     )
 
-    /** 语言标签颜色 */
+    private val dark @Composable get() = LocalDarkTheme.current
+    private val cs @Composable get() = MaterialTheme.colorScheme
+
+    val Primary @Composable get() = cs.primary
+    val PrimarySoft @Composable get() = cs.primaryContainer
+    val OnPrimarySoft @Composable get() = cs.onPrimaryContainer
+    val Bg @Composable get() = if (dark) cs.surface else cs.surfaceContainer          // 页面底色
+    val Card @Composable get() = if (dark) cs.surfaceContainerHigh else cs.surfaceContainerLowest  // 卡片
+    val Chip @Composable get() = if (dark) cs.surfaceContainerHighest else cs.surfaceContainerHigh // 小标签 / 播放条底色
+    val Ink @Composable get() = cs.onSurface              // 主要文字
+    val Sub @Composable get() = cs.onSurfaceVariant       // 次要文字
+    val Faint @Composable get() = cs.outline              // 更弱的文字
+    val Line @Composable get() = cs.outlineVariant        // 分隔线
+    val Green @Composable get() = if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+    val GreenSoft @Composable get() = if (dark) Color(0xFF14321F) else Color(0xFFE7F6EC)
+    val Red @Composable get() = if (dark) Color(0xFFF87171) else Color(0xFFDC2626)
+    val RedSoft @Composable get() = if (dark) Color(0xFF3A1A1C) else Color(0xFFFDECEC)
+    val Amber @Composable get() = if (dark) Color(0xFFFBBF24) else Color(0xFFB45309)
+    val AmberSoft @Composable get() = if (dark) Color(0xFF3A2C10) else Color(0xFFFFF4E0)
+
+    /** 语言标签颜色（深浅色都清楚） */
     fun langColor(lang: String) = when (lang) {
         "ko" -> Color(0xFF0E7C74); "zh" -> Color(0xFFC2410C); "en" -> Color(0xFF6D28D9)
         "ja" -> Color(0xFFBE185D); else -> Color(0xFF475569)
@@ -73,7 +141,7 @@ fun Banner(
     action: String? = null, onAction: (() -> Unit)? = null,
 ) {
     val (bg, fg, icon) = when (kind) {
-        BannerKind.Info -> Triple(Ui.PrimarySoft, Color(0xFF0B3D91), Icons.Filled.Info)
+        BannerKind.Info -> Triple(Ui.PrimarySoft, Ui.OnPrimarySoft, Icons.Filled.Info)
         BannerKind.Warn -> Triple(Ui.AmberSoft, Ui.Amber, Icons.Filled.Warning)
         BannerKind.Error -> Triple(Ui.RedSoft, Ui.Red, Icons.Filled.Warning)
         BannerKind.Success -> Triple(Ui.GreenSoft, Ui.Green, Icons.Filled.CheckCircle)
@@ -93,7 +161,7 @@ fun Banner(
         if (action != null && onAction != null) {
             FilledTonalButton(
                 onClick = onAction,
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White, contentColor = fg),
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Ui.Card, contentColor = fg),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier.height(34.dp)
             ) { Text(action, fontSize = 13.sp) }

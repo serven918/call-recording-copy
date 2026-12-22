@@ -123,6 +123,27 @@ object AudioFiles {
             if (ok) deletedDirect += u
         }
         if (media.isEmpty()) return null
+        // 有「所有文件访问权限」时直接删除，不用弹系统确认框
+        if (AutoClean.canDeleteSilently()) {
+            val left = media.filterNot { u ->
+                val path = runCatching {
+                    ctx.contentResolver.query(u, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull()
+                val f = path?.let { java.io.File(it) }
+                val ok = (f != null && f.exists() && f.delete()) ||
+                    runCatching { ctx.contentResolver.delete(u, null, null) > 0 }.getOrDefault(false)
+                if (ok) {
+                    runCatching { ctx.contentResolver.delete(u, null, null) }
+                    path?.let { android.media.MediaScannerConnection.scanFile(ctx, arrayOf(it), null, null) }
+                    deletedDirect += u
+                }
+                ok
+            }
+            if (left.isEmpty()) return null
+            if (Build.VERSION.SDK_INT >= 30) return MediaStore.createDeleteRequest(ctx.contentResolver, left).intentSender
+            return null
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             return MediaStore.createDeleteRequest(ctx.contentResolver, media).intentSender
         }

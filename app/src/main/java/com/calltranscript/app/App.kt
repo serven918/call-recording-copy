@@ -9,6 +9,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         RecordStore.init(this)
+        ThemePrefs.init(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_WORK, "转写进度", NotificationManager.IMPORTANCE_LOW)

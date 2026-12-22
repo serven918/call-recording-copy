@@ -37,6 +37,15 @@ data class CallRecord(
     val translated: Boolean = true,     // false = 只识别模式（不翻译）
     val audioDeleted: Boolean = false,  // 手机里的录音文件已被删除（文字记录保留）
 ) {
+    /** 只复制中文：每句的中文（中文原话或中文译文） */
+    fun toChineseText(): String = buildString {
+        appendLine(title)
+        segments.forEach { s ->
+            val zh = if (s.lang == "zh") s.text else s.trans?.takeIf { it.isNotBlank() } ?: s.text
+            appendLine("${formatOffset(s.offsetMs)} $zh")
+        }
+    }.trim()
+
     fun toPlainText(): String = buildString {
         appendLine(title)
         segments.forEach { s ->

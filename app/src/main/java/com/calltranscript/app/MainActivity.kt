@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.calltranscript.app
 
 import android.Manifest
@@ -10,6 +12,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,12 +22,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Warning
@@ -61,22 +67,15 @@ import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
-private val Blue = Color(0xFF1F6FEB)
-private val KoColor = Color(0xFF0B7A75)
-private val ZhColor = Color(0xFFC2410C)
-private val EnColor = Color(0xFF6D28D9)
-private val Red = Color(0xFFD32F2F)
-private val Bg = Color(0xFFF6F7FB)
 
 class MainActivity : ComponentActivity() {
     private var resumeTick by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()   // 内容延伸到状态栏 / 导航栏下面，由界面自己留出空间
         setContent {
-            MaterialTheme(colorScheme = Ui.colorScheme) {
-                MainScreen(resumeTick)
-            }
+            AppTheme { MainScreen(resumeTick) }
         }
     }
 
@@ -149,7 +148,9 @@ private fun MainScreen(resumeTick: Int) {
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
     }
 
-    var showSettings by remember { mutableStateOf(false) }
+    // 底部导航：0 = 通话记录，1 = 设置
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    androidx.activity.compose.BackHandler(enabled = tab == 1) { tab = 0 }
     var showHelp by remember { mutableStateOf(false) }
     var showKeyDialog by remember { mutableStateOf(false) }
     // 更新后第一次打开，自动显示这次更新的内容
@@ -159,7 +160,6 @@ private fun MainScreen(resumeTick: Int) {
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<Long>()) }
     var confirmDeleteSelected by remember { mutableStateOf(false) }
-    var deleteAudioToo by remember { mutableStateOf(false) }
     var confirmDeleteId by remember { mutableStateOf<Long?>(null) }
     var showRecordingGuide by remember { mutableStateOf(false) }
     var showAutoDelete by remember { mutableStateOf(false) }
@@ -281,28 +281,63 @@ private fun MainScreen(resumeTick: Int) {
 
     val needsSetup = enabled && (!permsOk || !hasKey || recordingCount == 0)
 
-    Column(Modifier.fillMaxSize().background(Ui.Bg).systemBarsPadding()) {
-        // ---------- 顶栏：标题 + 版本号（点开看更新记录）+ 设置 ----------
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("通话记录文案", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ui.Ink)
-            Text("v$versionName", fontSize = 11.sp, color = Ui.Sub,
-                modifier = Modifier.padding(start = 8.dp)
-                    .background(Color(0xFFE9ECF2), RoundedCornerShape(6.dp))
-                    .clickable { showChangelog = true }
-                    .padding(horizontal = 6.dp, vertical = 2.dp))
-            Spacer(Modifier.weight(1f))
-            val upd by Updater.state.collectAsStateWithLifecycle()
-            IconButton(onClick = { showSettings = true }) {
-                BadgedBox(badge = { if (upd is Updater.State.Available || needsSetup) Badge(containerColor = Ui.Red) }) {
-                    Icon(Icons.Filled.Settings, contentDescription = "设置", tint = Ui.Ink)
-                }
+    val upd by Updater.state.collectAsStateWithLifecycle()
+    Scaffold(
+        containerColor = Ui.Bg,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (tab == 0) "通话记录文案" else "设置", fontWeight = FontWeight.Bold)
+                        if (tab == 0) Text("v$versionName", fontSize = 11.sp, color = Ui.Sub,
+                            modifier = Modifier.padding(start = 8.dp)
+                                .background(Ui.Chip, RoundedCornerShape(6.dp))
+                                .clickable { showChangelog = true }
+                                .padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Ui.Bg, titleContentColor = Ui.Ink)
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = Ui.Card) {
+                NavigationBarItem(
+                    selected = tab == 0, onClick = { tab = 0 },
+                    icon = { Icon(Icons.Filled.Phone, contentDescription = null) },
+                    label = { Text("通话记录") })
+                NavigationBarItem(
+                    selected = tab == 1, onClick = { tab = 1 },
+                    icon = {
+                        BadgedBox(badge = {
+                            if (upd is Updater.State.Available || needsSetup) Badge(containerColor = Ui.Red)
+                        }) { Icon(Icons.Filled.Settings, contentDescription = null) }
+                    },
+                    label = { Text("设置") })
             }
         }
-
+    ) { inner ->
+      if (tab == 1) {
+        SettingsPage(
+            modifier = Modifier.padding(inner),
+            versionName = versionName,
+            permsOk = permsOk,
+            hasKey = hasKey,
+            recordingCount = recordingCount,
+            batteryOk = batteryOk,
+            onPermissions = { permLauncher.launch(neededPermissions()) },
+            onEngine = { showKeyDialog = true },
+            onRecordingGuide = { showRecordingGuide = true },
+            onBattery = { Brand.requestIgnoreBatteryOptimizations(ctx) },
+            onBackground = { showBackgroundHelp = true },
+            onChangelog = { showChangelog = true },
+            autoDays = autoDays, autoAudio = autoAudio, allFilesOk = allFilesOk,
+            onAutoDelete = { showAutoDelete = true },
+            onAllFiles = { openAllFilesAccess() },
+        )
+      } else
         LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            Modifier.fillMaxSize().padding(inner),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // ---------- 识别模式（三选一）----------
@@ -317,7 +352,7 @@ private fun MainScreen(resumeTick: Int) {
                             Text("通话自动识别", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Ui.Ink,
                                 modifier = Modifier.weight(1f))
                             if (enabled) Pill("运行中", Ui.Green, Ui.GreenSoft, dot = true)
-                            else Pill("已关闭", Ui.Sub, Color(0xFFEFF1F4), dot = true)
+                            else Pill("已关闭", Ui.Sub, Ui.Chip, dot = true)
                         }
                         Text(
                             when (mode) {
@@ -350,7 +385,7 @@ private fun MainScreen(resumeTick: Int) {
                         if (needsSetup) {
                             Banner(BannerKind.Error, "还有设置没完成，暂时无法自动识别",
                                 modifier = Modifier.padding(top = 12.dp),
-                                action = "去设置", onAction = { showSettings = true })
+                                action = "去设置", onAction = { tab = 1 })
                         }
                     }
                 }
@@ -404,7 +439,7 @@ private fun MainScreen(resumeTick: Int) {
                         Text("通话记录", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Ui.Ink)
                         Text("${records.size}", fontSize = 12.sp, color = Ui.Sub,
                             modifier = Modifier.padding(start = 6.dp)
-                                .background(Color(0xFFE9ECF2), CircleShape).padding(horizontal = 7.dp, vertical = 1.dp))
+                                .background(Ui.Chip, CircleShape).padding(horizontal = 7.dp, vertical = 1.dp))
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { pickLauncher.launch(arrayOf("audio/*")) },
                             contentPadding = PaddingValues(horizontal = 10.dp)) {
@@ -498,25 +533,6 @@ private fun MainScreen(resumeTick: Int) {
     }
 
     // ---------- 对话框 ----------
-    if (showSettings) {
-        SettingsPage(
-            versionName = versionName,
-            permsOk = permsOk,
-            hasKey = hasKey,
-            recordingCount = recordingCount,
-            batteryOk = batteryOk,
-            onClose = { showSettings = false },
-            onPermissions = { permLauncher.launch(neededPermissions()) },
-            onEngine = { showKeyDialog = true },
-            onRecordingGuide = { showRecordingGuide = true },
-            onBattery = { Brand.requestIgnoreBatteryOptimizations(ctx) },
-            onBackground = { showBackgroundHelp = true },
-            onChangelog = { showChangelog = true },
-            autoDays = autoDays, autoAudio = autoAudio, allFilesOk = allFilesOk,
-            onAutoDelete = { showAutoDelete = true },
-            onAllFiles = { openAllFilesAccess() },
-        )
-    }
     if (showChangelog) {
         AlertDialog(
             onDismissRequest = { showChangelog = false; Prefs.setSeenVersion(ctx, versionName) },
@@ -587,23 +603,13 @@ private fun MainScreen(resumeTick: Int) {
         AlertDialog(
             onDismissRequest = { confirmDeleteSelected = false },
             title = { Text("删除选中的 ${selected.size} 条记录？") },
-            text = {
-                Column {
-                    Text("删除后无法恢复。")
-                    Row(Modifier.fillMaxWidth().clickable { deleteAudioToo = !deleteAudioToo }
-                        .padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = deleteAudioToo, onCheckedChange = { deleteAudioToo = it })
-                        Text("同时删除手机里的录音文件", fontSize = 14.sp)
-                    }
-                }
-            },
+            text = { Text("文字记录和手机里对应的通话录音会一起删除，无法恢复。") },
             confirmButton = {
                 TextButton(onClick = {
                     val recs = records.filter { it.id in selected }
-                    if (deleteAudioToo) deleteAudio(recs, deleteRecords = true)
-                    else RecordStore.deleteMany(selected)
+                    deleteAudio(recs, deleteRecords = true)
                     selected = emptySet(); selecting = false; confirmDeleteSelected = false
-                }) { Text("删除", color = Red) }
+                }) { Text("删除", color = Ui.Red) }
             },
             dismissButton = { TextButton(onClick = { confirmDeleteSelected = false }) { Text("取消") } }
         )
@@ -612,24 +618,18 @@ private fun MainScreen(resumeTick: Int) {
         val rec = records.firstOrNull { it.id == id }
         AlertDialog(
             onDismissRequest = { confirmDeleteId = null },
-            title = { Text("删除什么？") },
+            icon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = Ui.Red) },
+            title = { Text("删除这条记录？") },
             text = {
-                Column {
-                    Text("删除后无法恢复。", modifier = Modifier.padding(bottom = 8.dp))
-                    TextButton(onClick = { RecordStore.delete(id); confirmDeleteId = null }) {
-                        Text("只删除文字记录（保留录音文件）", color = Red)
-                    }
-                    if (rec != null && !rec.audioDeleted) {
-                        TextButton(onClick = { deleteAudio(listOf(rec), false); confirmDeleteId = null }) {
-                            Text("只删除录音文件（保留文字）", color = Red)
-                        }
-                        TextButton(onClick = { deleteAudio(listOf(rec), true); confirmDeleteId = null }) {
-                            Text("文字记录和录音文件都删除", color = Red)
-                        }
-                    }
-                }
+                Text(if (rec?.audioDeleted == true) "文字记录会被删除，无法恢复。"
+                    else "文字记录和手机里的通话录音会一起删除，无法恢复。")
             },
-            confirmButton = {},
+            confirmButton = {
+                TextButton(onClick = {
+                    if (rec != null) deleteAudio(listOf(rec), deleteRecords = true) else RecordStore.delete(id)
+                    confirmDeleteId = null
+                }) { Text("删除", color = Ui.Red) }
+            },
             dismissButton = { TextButton(onClick = { confirmDeleteId = null }) { Text("取消") } }
         )
     }
@@ -700,7 +700,7 @@ private fun AutoDeleteDialog(
                         }
                     }
                 if (choice == "custom" && !valid) {
-                    Text("请输入 1 到 3650 之间的天数", color = Red, fontSize = 12.sp)
+                    Text("请输入 1 到 3650 之间的天数", color = Ui.Red, fontSize = 12.sp)
                 }
                 if (days > 0) {
                     Row(Modifier.fillMaxWidth().clickable { audio = !audio }.padding(top = 6.dp),
@@ -711,7 +711,7 @@ private fun AutoDeleteDialog(
                     if (audio && Build.VERSION.SDK_INT >= 30 && !allFilesOk) {
                         Text("要在后台自动删除录音，需要允许「所有文件访问权限」；不允许的话，" +
                             "会在打开 App 时提示你点一下确认删除。",
-                            fontSize = 12.sp, color = Color.Gray, lineHeight = 17.sp)
+                            fontSize = 12.sp, color = Ui.Sub, lineHeight = 17.sp)
                         TextButton(onClick = onAllFiles, contentPadding = PaddingValues(0.dp)) {
                             Text("去允许所有文件访问权限")
                         }
@@ -719,14 +719,14 @@ private fun AutoDeleteDialog(
                     preview?.let { p ->
                         Text("保存后会立即删除：${p.records} 条超过 $days 天的文字记录" +
                             (if (audio) "、${p.audios} 个通话录音" else "") + "，删除后无法恢复。之后每天自动检查。",
-                            color = Red, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
+                            color = Ui.Red, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = { onSave(days, audio) }) {
-                Text(if (days > 0) "保存并删除" else "保存", color = if (days > 0) Red else Blue)
+                Text(if (days > 0) "保存并删除" else "保存", color = if (days > 0) Ui.Red else Ui.Primary)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
@@ -747,13 +747,13 @@ private fun RecordingGuideDialog(onDismiss: () -> Unit) {
             LazyColumn(Modifier.heightIn(max = 460.dp)) {
                 item {
                     Text("本 App 识别的是手机自带「通话录音」录下的文件，所以要先在手机里打开「自动录音所有通话」。",
-                        fontSize = 13.sp, lineHeight = 19.sp, color = Color.DarkGray)
+                        fontSize = 13.sp, lineHeight = 19.sp, color = Ui.Sub)
                     Text("你的手机：${cur.label}", fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                     Text(cur.recordingHelp, fontSize = 14.sp, lineHeight = 20.sp)
                     Text("提示：部分地区或运营商的系统不提供通话录音（例如使用 Google 电话 App 的机型），" +
                         "这种情况下无法自动录音，可以用「导入录音」手动选择录音文件。",
-                        fontSize = 12.sp, color = Color.Gray, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+                        fontSize = 12.sp, color = Ui.Sub, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
                     TextButton(onClick = { showOthers = !showOthers }, contentPadding = PaddingValues(0.dp)) {
                         Text(if (showOthers) "▾ 收起其他品牌" else "▸ 其他品牌的方法")
                     }
@@ -762,7 +762,7 @@ private fun RecordingGuideDialog(onDismiss: () -> Unit) {
                     items(others) { b ->
                         Text(b.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                             modifier = Modifier.padding(top = 8.dp))
-                        Text(b.recordingHelp, fontSize = 13.sp, lineHeight = 19.sp, color = Color.DarkGray)
+                        Text(b.recordingHelp, fontSize = 13.sp, lineHeight = 19.sp, color = Ui.Sub)
                     }
                 }
             }
@@ -829,7 +829,7 @@ private fun ApiKeyDialog(onDone: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (checking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                error?.let { Text(it, color = Red, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
+                error?.let { Text(it, color = Ui.Red, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
             }
         },
         confirmButton = {
@@ -862,7 +862,7 @@ private fun ApiKeyDialog(onDone: () -> Unit) {
 @Composable
 private fun SettingsPage(
     versionName: String, permsOk: Boolean, hasKey: Boolean, recordingCount: Int, batteryOk: Boolean,
-    onClose: () -> Unit, onPermissions: () -> Unit, onEngine: () -> Unit, onRecordingGuide: () -> Unit,
+    modifier: Modifier = Modifier, onPermissions: () -> Unit, onEngine: () -> Unit, onRecordingGuide: () -> Unit,
     onBattery: () -> Unit, onBackground: () -> Unit, onChangelog: () -> Unit,
     autoDays: Int, autoAudio: Boolean, allFilesOk: Boolean,
     onAutoDelete: () -> Unit, onAllFiles: () -> Unit,
@@ -885,7 +885,7 @@ private fun SettingsPage(
             title = { Text("发现新版本 v${info.versionName}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("当前版本 v$versionName", fontSize = 13.sp, color = Color.Gray)
+                    Text("当前版本 v$versionName", fontSize = 13.sp, color = Ui.Sub)
                     Text("更新内容：", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                     info.notes.forEach { Text("• $it", fontSize = 13.sp, lineHeight = 19.sp) }
                     (updState as? Updater.State.Downloading)?.let { d ->
@@ -894,7 +894,7 @@ private fun SettingsPage(
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                     }
                     Text("直接覆盖安装，记录和设置都会保留。第一次安装更新时，系统可能要求允许本 App「安装未知应用」，允许后回来再点一次「安装」。",
-                        fontSize = 12.sp, color = Color.Gray, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp))
+                        fontSize = 12.sp, color = Ui.Sub, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp))
                 }
             },
             confirmButton = {
@@ -907,24 +907,45 @@ private fun SettingsPage(
             dismissButton = { TextButton(onClick = { showUpdate = false }) { Text("稍后") } }
         )
     }
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onClose,
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
-    ) {
-        Surface(Modifier.fillMaxSize(), color = Ui.Bg) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().navigationBarsPadding()) {
-                // ---- 顶栏 ----
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回", tint = Ui.Ink)
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+
+                    // ---- 外观：深色模式 + 动态取色 ----
+                    SettingsGroup("外观") {
+                        val themeMode by ThemePrefs.mode.collectAsStateWithLifecycle()
+                        val dynamicOn by ThemePrefs.dynamic.collectAsStateWithLifecycle()
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconTile(Icons.Filled.Star, Color(0xFF6D28D9))
+                                Column(Modifier.padding(start = 12.dp)) {
+                                    Text("深色模式", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink)
+                                    Text("跟随系统时，手机切换深色 / 浅色，App 也跟着变", fontSize = 12.sp, color = Ui.Sub)
+                                }
+                            }
+                            val opts = listOf(ThemePrefs.SYSTEM to "跟随系统", ThemePrefs.LIGHT to "浅色", ThemePrefs.DARK to "深色")
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                                opts.forEachIndexed { idx, (m, label) ->
+                                    SegmentedButton(selected = themeMode == m, onClick = { ThemePrefs.setMode(ctx, m) },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, opts.size)) { Text(label, fontSize = 13.sp) }
+                                }
+                            }
+                        }
+                        SettingsDivider()
+                        Row(Modifier.fillMaxWidth()
+                            .clickable(enabled = ThemePrefs.dynamicSupported) { ThemePrefs.setDynamic(ctx, !dynamicOn) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            IconTile(Icons.Filled.Face, Color(0xFFC2410C))
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text("动态取色", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink)
+                                Text(if (ThemePrefs.dynamicSupported) "界面颜色跟随手机壁纸（Material You）"
+                                    else "需要安卓 12 及以上", fontSize = 12.sp, color = Ui.Sub)
+                            }
+                            Switch(checked = dynamicOn && ThemePrefs.dynamicSupported,
+                                enabled = ThemePrefs.dynamicSupported,
+                                onCheckedChange = { ThemePrefs.setDynamic(ctx, it) })
+                        }
                     }
-                    Text("设置", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ui.Ink,
-                        modifier = Modifier.weight(1f).padding(start = 4.dp))
-                }
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
 
                     SettingsGroup("识别服务") {
                         SettingsRow(
@@ -960,7 +981,8 @@ private fun SettingsPage(
                         SettingsRow(
                             icon = Icons.Filled.Info, tint = Ui.Primary,
                             title = "手机怎么开启自动通话录音",
-                            subtitle = "${Brand.current.label}及其他品牌的开启方法",
+                            subtitle = if (Brand.current == Brand.OTHER) "各品牌手机的开启方法"
+                                else "${Brand.current.label}及其他品牌的开启方法",
                             status = null, action = "查看", onClick = onRecordingGuide)
                     }
 
@@ -1056,11 +1078,7 @@ private fun SettingsPage(
                                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.PAGE))) }
                             })
                     }
-                    // 底部留白：保证最后一项能滚到导航键上方，不被挡住
-                    Spacer(Modifier.height(96.dp))
-                }
-            }
-        }
+                    Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -1116,7 +1134,7 @@ private fun StatusLine(
     alwaysShowAction: Boolean = false, onAction: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (ok) "✓" else "!", color = if (ok) Color(0xFF2E7D32) else Red,
+        Text(if (ok) "✓" else "!", color = if (ok) Ui.Green else Ui.Red,
             fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
         Text(label, fontSize = 14.sp, modifier = Modifier.weight(1f))
         if ((!ok || alwaysShowAction) && action.isNotEmpty()) TextButton(onClick = onAction) { Text(action) }
@@ -1183,17 +1201,17 @@ private fun RecordCard(
                 // ---- 收起：显示第一句预览 ----
                 Text(r.segments.firstOrNull()?.mainLine(r.translated) ?: "没有识别到内容",
                     maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    fontSize = 14.sp, lineHeight = 20.sp, color = Color(0xFF3B4250),
+                    fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Ink,
                     modifier = Modifier.padding(start = 52.dp, end = 10.dp, top = 6.dp))
             } else {
                 // ---- 展开：标签 ----
                 Row(Modifier.padding(start = 52.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     when {
                         r.engine == "offline" -> Pill("旧版离线识别", Ui.Amber, Ui.AmberSoft)
-                        !r.translated -> Pill("只识别", Ui.Sub, Color(0xFFEFF1F4))
+                        !r.translated -> Pill("只识别", Ui.Sub, Ui.Chip)
                         else -> Pill("识别+翻译", Ui.Primary, Ui.PrimarySoft)
                     }
-                    Pill("${r.segments.size} 句", Ui.Sub, Color(0xFFEFF1F4))
+                    Pill("${r.segments.size} 句", Ui.Sub, Ui.Chip)
                     if (r.audioDeleted) Pill("录音已删除", Ui.Red, Ui.RedSoft)
                 }
 
@@ -1203,7 +1221,7 @@ private fun RecordCard(
                         while (player.playing) { AudioPlayer.tick(); kotlinx.coroutines.delay(200) }
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp, end = 8.dp)
-                        .background(Color(0xFFF3F5F9), RoundedCornerShape(12.dp)).padding(6.dp),
+                        .background(Ui.Chip, RoundedCornerShape(12.dp)).padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         FilledIconButton(
                             onClick = { if (isMine && player.playing) AudioPlayer.pause() else playAt(-1) },
@@ -1224,14 +1242,14 @@ private fun RecordCard(
                         } else {
                             // 还没播放：只显示一条细进度条
                             LinearProgressIndicator(
-                                progress = { 0f }, trackColor = Color(0xFFDCE1E8), drawStopIndicator = {},
+                                progress = { 0f }, trackColor = Ui.Line, drawStopIndicator = {},
                                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp).height(4.dp)
                                     .clip(CircleShape))
                         }
                         Text("${formatOffset(pos.toLong())} / ${formatOffset(dur.toLong())}",
                             fontSize = 11.sp, color = Ui.Sub, modifier = Modifier.padding(end = 6.dp))
                     }
-                    Text("点任意一句只播放那一句", fontSize = 11.sp, color = Ui.Faint,
+                    Text("点一句只播放那一句 · 长按一句可以复制", fontSize = 11.sp, color = Ui.Faint,
                         modifier = Modifier.padding(start = 4.dp, top = 4.dp))
                 }
 
@@ -1240,12 +1258,32 @@ private fun RecordCard(
                 r.segments.forEachIndexed { i, s ->
                     // 正在单句播放的那一句高亮
                     val active = isMine && player.playing && player.segStartMs == s.offsetMs.toInt()
+                    var menu by remember { mutableStateOf(false) }
+                    fun copy(text: String, what: String) {
+                        clipboard.setText(AnnotatedString(text)); menu = false
+                        Toast.makeText(ctx, "已复制$what", Toast.LENGTH_SHORT).show()
+                    }
                     Box(Modifier.fillMaxWidth().padding(end = 8.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (active) Ui.PrimarySoft else Color.Transparent)
-                        .clickable(enabled = !r.audioDeleted) {
-                            if (active) AudioPlayer.pause() else playSentence(i)
-                        }) { SegmentRow(s, r.translated) }
+                        .combinedClickable(
+                            onClick = { if (!r.audioDeleted) { if (active) AudioPlayer.pause() else playSentence(i) } },
+                            onLongClick = { menu = true })
+                    ) {
+                        SegmentRow(s, r.translated)
+                        // 长按：复制这一句
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            val trans = s.trans?.takeIf { it.isNotBlank() }
+                            if (r.translated && s.lang != "zh" && trans != null)
+                                DropdownMenuItem(text = { Text("复制中文译文") }, onClick = { copy(trans, "中文译文") })
+                            if (r.translated && s.lang == "zh" && trans != null)
+                                DropdownMenuItem(text = { Text("复制韩文译文") }, onClick = { copy(trans, "韩文译文") })
+                            DropdownMenuItem(text = { Text("复制原文") }, onClick = { copy(s.text, "原文") })
+                            if (r.translated && trans != null)
+                                DropdownMenuItem(text = { Text("复制原文和译文") },
+                                    onClick = { copy(s.text + "\n" + trans, "原文和译文") })
+                        }
+                    }
                 }
                 if (r.segments.isEmpty()) {
                     Text("没有识别到内容", fontSize = 14.sp, color = Ui.Sub, modifier = Modifier.padding(8.dp))
@@ -1265,12 +1303,24 @@ private fun RecordCard(
                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                         Text(" 重新识别", fontSize = 13.sp)
                     }
-                    TextButton(onClick = {
-                        clipboard.setText(AnnotatedString(r.toPlainText()))
-                        Toast.makeText(ctx, "已复制全部文字", Toast.LENGTH_SHORT).show()
-                    }) {
-                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Text(" 复制文字", fontSize = 13.sp)
+                    Box {
+                        var copyMenu by remember { mutableStateOf(false) }
+                        TextButton(onClick = { copyMenu = true }) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Text(" 复制", fontSize = 13.sp)
+                        }
+                        DropdownMenu(expanded = copyMenu, onDismissRequest = { copyMenu = false }) {
+                            if (r.translated) DropdownMenuItem(text = { Text("只复制中文（译文）") }, onClick = {
+                                copyMenu = false
+                                clipboard.setText(AnnotatedString(r.toChineseText()))
+                                Toast.makeText(ctx, "已复制中文", Toast.LENGTH_SHORT).show()
+                            })
+                            DropdownMenuItem(text = { Text("复制全部（原文 + 译文）") }, onClick = {
+                                copyMenu = false
+                                clipboard.setText(AnnotatedString(r.toPlainText()))
+                                Toast.makeText(ctx, "已复制全部文字", Toast.LENGTH_SHORT).show()
+                            })
+                        }
                     }
                     TextButton(onClick = onDelete) {
                         Icon(Icons.Filled.Delete, contentDescription = null, tint = Ui.Red, modifier = Modifier.size(17.dp))
