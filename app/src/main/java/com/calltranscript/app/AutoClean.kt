@@ -24,8 +24,9 @@ object AutoClean {
         sp(ctx).edit().putInt("auto_delete_days", days).putBoolean("auto_delete_audio", audio).apply()
 
     /** 是否能在后台直接删除录音（所有文件访问权限 / 旧版安卓） */
-    fun canDeleteSilently(): Boolean =
+    fun canDeleteSilently(): Boolean = runCatching {
         if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager() else true
+    }.getOrDefault(false)
 
     /** 等待用户确认删除的过期录音（没有所有文件访问权限时） */
     private val _pending = MutableStateFlow<List<Scanner.Recording>>(emptyList())

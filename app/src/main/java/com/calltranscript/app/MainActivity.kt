@@ -14,6 +14,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
@@ -23,6 +25,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -55,7 +74,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Blue)) {
+            MaterialTheme(colorScheme = Ui.colorScheme) {
                 MainScreen(resumeTick)
             }
         }
@@ -262,186 +281,203 @@ private fun MainScreen(resumeTick: Int) {
 
     val needsSetup = enabled && (!permsOk || !hasKey || recordingCount == 0)
 
-    Column(Modifier.fillMaxSize().background(Bg).systemBarsPadding().padding(horizontal = 16.dp)) {
-        // ---------- 标题栏：版本号（点开看更新记录）+ 设置 ----------
-        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp),
+    Column(Modifier.fillMaxSize().background(Ui.Bg).systemBarsPadding()) {
+        // ---------- 顶栏：标题 + 版本号（点开看更新记录）+ 设置 ----------
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("通话记录文案", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("  v$versionName", fontSize = 13.sp, color = Color.Gray,
-                modifier = Modifier.padding(top = 8.dp).clickable { showChangelog = true })
+            Text("通话记录文案", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ui.Ink)
+            Text("v$versionName", fontSize = 11.sp, color = Ui.Sub,
+                modifier = Modifier.padding(start = 8.dp)
+                    .background(Color(0xFFE9ECF2), RoundedCornerShape(6.dp))
+                    .clickable { showChangelog = true }
+                    .padding(horizontal = 6.dp, vertical = 2.dp))
             Spacer(Modifier.weight(1f))
             val upd by Updater.state.collectAsStateWithLifecycle()
-            TextButton(onClick = { showSettings = true }) {
-                Text("设置")
-                if (upd is Updater.State.Available) Text(" ●", color = Red, fontSize = 12.sp)
+            IconButton(onClick = { showSettings = true }) {
+                BadgedBox(badge = { if (upd is Updater.State.Available || needsSetup) Badge(containerColor = Ui.Red) }) {
+                    Icon(Icons.Filled.Settings, contentDescription = "设置", tint = Ui.Ink)
+                }
             }
         }
 
-        // ---------- 识别模式（三选一）----------
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            modifier = Modifier.fillMaxWidth()
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(Modifier.padding(16.dp)) {
-                Text("通话自动识别", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    when (mode) {
-                        Prefs.MODE_OFF -> "已关闭"
-                        Prefs.MODE_RECOGNIZE -> "已开启 · 挂断后有网络时自动识别原话（不翻译）"
-                        else -> if (Engine.canTranslate(ctx)) "已开启 · 挂断后自动识别并翻译：其他语言→中文，中文→韩文"
-                                else "已开启 · 当前用国内免费识别，只识别不翻译（翻译需切换到 Gemini）"
-                    },
-                    fontSize = 13.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 12.dp)
-                )
-                val options = listOf(
-                    Prefs.MODE_RECOGNIZE to "只识别",
-                    Prefs.MODE_TRANSLATE to "识别+翻译",
-                    Prefs.MODE_OFF to "关闭识别",
-                )
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    options.forEachIndexed { i, (m, label) ->
-                        SegmentedButton(
-                            selected = mode == m,
-                            onClick = { if (mode != m) selectMode(m) },
-                            shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                            colors = if (m == Prefs.MODE_OFF) SegmentedButtonDefaults.colors(
-                                activeContainerColor = Color(0xFFFFE4E4),
-                                activeContentColor = Red
-                            ) else SegmentedButtonDefaults.colors(),
-                        ) { Text(label, fontSize = 14.sp, maxLines = 1) }
-                    }
-                }
-                // 设置没完成时才提示（平时隐藏）
-                if (needsSetup) {
-                    Row(Modifier.fillMaxWidth().padding(top = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("! 还有设置没完成，暂时无法自动识别", color = Red, fontSize = 13.sp,
-                            modifier = Modifier.weight(1f))
-                        TextButton(onClick = { showSettings = true }) { Text("去设置") }
+            // ---------- 识别模式（三选一）----------
+            item(key = "mode") {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Ui.Card),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("通话自动识别", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Ui.Ink,
+                                modifier = Modifier.weight(1f))
+                            if (enabled) Pill("运行中", Ui.Green, Ui.GreenSoft, dot = true)
+                            else Pill("已关闭", Ui.Sub, Color(0xFFEFF1F4), dot = true)
+                        }
+                        Text(
+                            when (mode) {
+                                Prefs.MODE_OFF -> "通话结束后不会自动识别"
+                                Prefs.MODE_RECOGNIZE -> "挂断后自动识别原话，不翻译"
+                                else -> if (Engine.canTranslate(ctx)) "挂断后自动识别并翻译：其他语言 → 中文，中文 → 韩文"
+                                        else "当前用国内免费识别，只识别不翻译（翻译需在设置里切换到 Gemini）"
+                            },
+                            fontSize = 13.sp, color = Ui.Sub, lineHeight = 18.sp,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
+                        )
+                        val options = listOf(
+                            Prefs.MODE_RECOGNIZE to "只识别",
+                            Prefs.MODE_TRANSLATE to "识别+翻译",
+                            Prefs.MODE_OFF to "关闭识别",
+                        )
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            options.forEachIndexed { i, (m, label) ->
+                                SegmentedButton(
+                                    selected = mode == m,
+                                    onClick = { if (mode != m) selectMode(m) },
+                                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                                    colors = if (m == Prefs.MODE_OFF) SegmentedButtonDefaults.colors(
+                                        activeContainerColor = Ui.RedSoft, activeContentColor = Ui.Red
+                                    ) else SegmentedButtonDefaults.colors(),
+                                ) { Text(label, fontSize = 14.sp, maxLines = 1) }
+                            }
+                        }
+                        // 设置没完成时才提示（平时隐藏）
+                        if (needsSetup) {
+                            Banner(BannerKind.Error, "还有设置没完成，暂时无法自动识别",
+                                modifier = Modifier.padding(top = 12.dp),
+                                action = "去设置", onAction = { showSettings = true })
+                        }
                     }
                 }
             }
-        }
 
-        // ---------- 识别进度 ----------
-        (status as? Scanner.Status.Working)?.let { w ->
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F0FE)),
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-            ) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("${w.stage}：${w.title}", fontSize = 14.sp, maxLines = 2)
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+            // ---------- 识别进度 ----------
+            (status as? Scanner.Status.Working)?.let { w ->
+                item(key = "working") {
+                    Banner(BannerKind.Info, w.stage, title = contactName(w.title), busy = true)
                 }
             }
-        }
 
-        // ---------- 错误 / 排队 + 立即重试 ----------
-        val notice = when {
-            lastError != null -> lastError
-            failedCount > 0 -> "有 $failedCount 个录音识别失败，每隔 1 小时会自动重新识别"
-            enabled && pendingCount > 0 && !online -> "没有网络：$pendingCount 个录音等待联网后自动识别"
-            enabled && pendingCount > 0 -> "有 $pendingCount 个录音等待识别"
-            else -> null
-        }
-        if (status == Scanner.Status.Idle && notice != null) {
-            val isError = lastError != null || failedCount > 0
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(notice, color = if (isError) Red else Color(0xFFB26A00),
-                    fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
-                if (enabled && hasKey) {
-                    Button(
-                        onClick = {
+            // ---------- 错误 / 排队 + 立即重试 ----------
+            val notice = when {
+                lastError != null -> lastError
+                failedCount > 0 -> "有 $failedCount 个录音识别失败，每隔 1 小时会自动重新识别"
+                enabled && pendingCount > 0 && !online -> "没有网络：$pendingCount 个录音等待联网后自动识别"
+                enabled && pendingCount > 0 -> "有 $pendingCount 个录音等待识别"
+                else -> null
+            }
+            if (status == Scanner.Status.Idle && notice != null) {
+                item(key = "notice") {
+                    val isError = lastError != null || failedCount > 0
+                    Banner(
+                        if (isError) BannerKind.Error else BannerKind.Warn, notice!!,
+                        action = if (enabled && hasKey) "立即重试" else null,
+                        onAction = {
                             Scanner.clearError(ctx)
                             failedCount = 0
                             Toast.makeText(ctx,
                                 if (Scanner.isOnline(ctx)) "正在重试…" else "现在没有网络，联网后会自动识别",
                                 Toast.LENGTH_SHORT).show()
                             TranscribeWorker.runNow(ctx, replace = true)
-                        },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                        modifier = Modifier.padding(start = 8.dp)
-                    ) { Text("立即重试", fontSize = 14.sp) }
+                        })
                 }
             }
-        }
 
-        // ---------- 过期录音等待确认删除 ----------
-        if (cleanPending.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp)
-                .background(Color(0xFFFFF4E5), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("自动删除：有 ${cleanPending.size} 个超过 $autoDays 天的通话录音等待删除",
-                    fontSize = 13.sp, color = Color(0xFF8A5300), modifier = Modifier.weight(1f))
-                TextButton(onClick = { confirmCleanPending() }) { Text("删除", color = Red) }
+            // ---------- 过期录音等待确认删除 ----------
+            if (cleanPending.isNotEmpty()) {
+                item(key = "clean") {
+                    Banner(BannerKind.Warn, "自动删除：有 ${cleanPending.size} 个超过 $autoDays 天的通话录音等待删除",
+                        action = "删除", onAction = { confirmCleanPending() })
+                }
             }
-        }
 
-        // ---------- 记录列表标题栏 ----------
-        Row(
-            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (!selecting) {
-                Text("通话记录（${records.size}）", fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f))
-                TextButton(onClick = { pickLauncher.launch(arrayOf("audio/*")) }) { Text("导入录音") }
-                if (records.isNotEmpty()) {
-                    TextButton(onClick = { selecting = true; selected = emptySet() }) {
-                        Text("选择删除", color = Red)
+            // ---------- 记录列表标题栏 ----------
+            item(key = "list-header") {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp, start = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (!selecting) {
+                        Text("通话记录", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Ui.Ink)
+                        Text("${records.size}", fontSize = 12.sp, color = Ui.Sub,
+                            modifier = Modifier.padding(start = 6.dp)
+                                .background(Color(0xFFE9ECF2), CircleShape).padding(horizontal = 7.dp, vertical = 1.dp))
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { pickLauncher.launch(arrayOf("audio/*")) },
+                            contentPadding = PaddingValues(horizontal = 10.dp)) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(" 导入录音", fontSize = 14.sp)
+                        }
+                        if (records.isNotEmpty()) {
+                            TextButton(onClick = { selecting = true; selected = emptySet() },
+                                contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                Text("选择", fontSize = 14.sp, color = Ui.Sub)
+                            }
+                        }
+                    } else {
+                        Text("已选 ${selected.size} 条", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            color = Ui.Ink, modifier = Modifier.weight(1f))
+                        val all = selected.size == records.size && records.isNotEmpty()
+                        TextButton(onClick = {
+                            selected = if (all) emptySet() else records.map { it.id }.toSet()
+                        }) { Text(if (all) "取消全选" else "全选") }
+                        TextButton(enabled = selected.isNotEmpty(), onClick = { confirmDeleteSelected = true }) {
+                            Text("删除", color = if (selected.isNotEmpty()) Ui.Red else Ui.Faint)
+                        }
+                        TextButton(onClick = { selecting = false; selected = emptySet() }) {
+                            Text("完成", color = Ui.Sub)
+                        }
+                    }
+                }
+            }
+
+            if (records.isEmpty()) {
+                item(key = "empty") {
+                    Column(Modifier.fillMaxWidth().padding(top = 40.dp, start = 24.dp, end = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(64.dp).background(Ui.PrimarySoft, CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Phone, contentDescription = null, tint = Ui.Primary,
+                                modifier = Modifier.size(30.dp))
+                        }
+                        Text("还没有通话记录", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Ui.Ink,
+                            modifier = Modifier.padding(top = 14.dp))
+                        Text("选择「只识别」或「识别+翻译」后，每次通话挂断会自动识别。\n以前的录音可以点「导入录音」。",
+                            fontSize = 13.sp, color = Ui.Sub, lineHeight = 20.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp))
+                        TextButton(onClick = { showRecordingGuide = true }) { Text("手机怎么开启自动通话录音？") }
                     }
                 }
             } else {
-                Text("已选 ${selected.size} 条", fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f))
-                val all = selected.size == records.size && records.isNotEmpty()
-                TextButton(onClick = {
-                    selected = if (all) emptySet() else records.map { it.id }.toSet()
-                }) { Text(if (all) "取消全选" else "全选") }
-                TextButton(enabled = selected.isNotEmpty(), onClick = { confirmDeleteSelected = true }) {
-                    Text("删除", color = if (selected.isNotEmpty()) Red else Color.Gray)
-                }
-                TextButton(onClick = { selecting = false; selected = emptySet() }) { Text("取消") }
-            }
-        }
-
-        if (records.isEmpty()) {
-            Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("还没有记录\n选择「只识别」或「识别+翻译」后，每次通话挂断会自动识别\n以前的录音可以点「导入录音」\n怎么开启手机自动通话录音：右上角「设置」里查看",
-                        color = Color.Gray, fontSize = 14.sp, lineHeight = 22.sp)
-                }
-            }
-        } else {
-            val dayFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
-            val today = dayFmt.format(Date())
-            val yesterday = dayFmt.format(Date(System.currentTimeMillis() - 86_400_000L))
-            val groups = remember(records) { records.groupBy { dayFmt.format(Date(it.id)) } }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp)) {
+                val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+                val groups = records.groupBy { dayFmt.format(Date(it.id)) }
                 groups.forEach { (day, recs) ->
                     item(key = "day-$day") {
                         val open = day in expandedDays
                         val ids = recs.map { it.id }.toSet()
-                        val dayLabel = when (day) { today -> "$day 今天"; yesterday -> "$day 昨天"; else -> day }
                         Row(
                             Modifier.fillMaxWidth()
-                                .background(Color(0xFFE9ECF3), RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { expandedDays = if (open) expandedDays - day else expandedDays + day }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(if (open) "▾" else "▸", fontSize = 16.sp, color = Color.DarkGray)
-                            Text("  $dayLabel", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f))
-                            Text("${recs.size} 通", fontSize = 13.sp, color = Color.Gray)
+                            Text(dayTitle(recs.first().id), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                color = Ui.Sub, modifier = Modifier.weight(1f))
+                            Text("${recs.size} 通", fontSize = 12.sp, color = Ui.Faint)
                             if (selecting) {
                                 val all = ids.all { it in selected }
                                 Checkbox(checked = all, onCheckedChange = {
                                     selected = if (all) selected - ids else selected + ids
-                                }, modifier = Modifier.height(24.dp))
+                                }, modifier = Modifier.size(32.dp).padding(start = 8.dp))
+                            } else {
+                                Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = if (open) "收起" else "展开", tint = Ui.Faint,
+                                    modifier = Modifier.padding(start = 4.dp).size(20.dp))
                             }
                         }
                     }
@@ -876,13 +912,15 @@ private fun SettingsPage(
         properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
-        Surface(Modifier.fillMaxSize(), color = Bg) {
+        Surface(Modifier.fillMaxSize(), color = Ui.Bg) {
             Column(Modifier.fillMaxSize().systemBarsPadding().navigationBarsPadding()) {
                 // ---- 顶栏 ----
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onClose) { Text("‹ 返回", fontSize = 16.sp) }
-                    Text("设置", fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回", tint = Ui.Ink)
+                    }
+                    Text("设置", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ui.Ink,
                         modifier = Modifier.weight(1f).padding(start = 4.dp))
                 }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -890,11 +928,13 @@ private fun SettingsPage(
 
                     SettingsGroup("识别服务") {
                         SettingsRow(
+                            icon = Icons.Filled.Build, tint = Ui.Primary,
                             title = "识别服务",
                             subtitle = if (sf) "硅基流动 · 国内免费，只识别不翻译" else "Google Gemini · 识别 + 翻译",
                             status = null, action = "切换", onClick = onEngine)
                         SettingsDivider()
                         SettingsRow(
+                            icon = Icons.Filled.Lock, tint = Color(0xFF6D28D9),
                             title = "API 密钥",
                             subtitle = if (hasKey) "已设置并检查可用" else "还没设置，无法识别",
                             status = hasKey, action = if (hasKey) "修改" else "去设置", onClick = onEngine)
@@ -902,11 +942,13 @@ private fun SettingsPage(
 
                     SettingsGroup("通话录音") {
                         SettingsRow(
+                            icon = Icons.Filled.CheckCircle, tint = Ui.Green,
                             title = "读取录音、电话状态权限",
                             subtitle = if (permsOk) "已允许" else "未允许，无法读取通话录音",
                             status = permsOk, action = if (permsOk) null else "去授权", onClick = onPermissions)
                         SettingsDivider()
                         SettingsRow(
+                            icon = Icons.Filled.Phone, tint = Color(0xFF0E7C74),
                             title = "手机通话录音",
                             subtitle = when {
                                 recordingCount > 0 -> "已找到 $recordingCount 个通话录音"
@@ -916,6 +958,7 @@ private fun SettingsPage(
                             status = recordingCount > 0, action = null, onClick = null)
                         SettingsDivider()
                         SettingsRow(
+                            icon = Icons.Filled.Info, tint = Ui.Primary,
                             title = "手机怎么开启自动通话录音",
                             subtitle = "${Brand.current.label}及其他品牌的开启方法",
                             status = null, action = "查看", onClick = onRecordingGuide)
@@ -923,6 +966,7 @@ private fun SettingsPage(
 
                     SettingsGroup("通话记录") {
                         SettingsRow(
+                            icon = Icons.Filled.Delete, tint = Ui.Red,
                             title = "自动删除",
                             subtitle = if (autoDays <= 0) "关闭" else
                                 "自动删除超过 $autoDays 天的文字记录" + if (autoAudio) "和通话录音" else "",
@@ -930,7 +974,8 @@ private fun SettingsPage(
                         if (autoDays > 0 && autoAudio && Build.VERSION.SDK_INT >= 30) {
                             SettingsDivider()
                             SettingsRow(
-                                title = "后台删除录音的权限",
+                                icon = Icons.Filled.Lock, tint = Ui.Amber,
+                            title = "后台删除录音的权限",
                                 subtitle = if (allFilesOk) "已允许，过期录音会在后台自动删除"
                                     else "未允许：过期录音要在打开 App 时点一下确认删除",
                                 status = allFilesOk, action = if (allFilesOk) null else "去允许", onClick = onAllFiles)
@@ -939,11 +984,13 @@ private fun SettingsPage(
 
                     SettingsGroup("后台运行") {
                         SettingsRow(
+                            icon = Icons.Filled.Notifications, tint = Ui.Green,
                             title = "不受电池优化限制",
                             subtitle = if (batteryOk) "已允许，挂断后能及时自动识别" else "未允许，挂断后可能延迟识别",
                             status = batteryOk, action = if (batteryOk) null else "去允许", onClick = onBattery)
                         SettingsDivider()
                         SettingsRow(
+                            icon = Icons.Filled.Refresh, tint = Color(0xFF0369A1),
                             title = "自启动 / 后台运行",
                             subtitle = "${Brand.current.label}的设置方法，可一键打开系统页面",
                             status = null, action = "去设置", onClick = onBackground)
@@ -951,6 +998,7 @@ private fun SettingsPage(
 
                     SettingsGroup("关于") {
                         SettingsRow(
+                            icon = Icons.Filled.Info, tint = Ui.Sub,
                             title = "当前版本",
                             subtitle = "v$versionName",
                             status = null, action = null, onClick = null)
@@ -958,6 +1006,7 @@ private fun SettingsPage(
                         SettingsDivider()
                         val upd by Updater.state.collectAsStateWithLifecycle()
                         SettingsRow(
+                            icon = Icons.Filled.Refresh, tint = Ui.Primary,
                             title = "检查更新",
                             subtitle = when (val u = upd) {
                                 Updater.State.Idle -> "点击检查是否有新版本"
@@ -994,11 +1043,13 @@ private fun SettingsPage(
                         }
                         SettingsDivider()
                         SettingsRow(
+                            icon = Icons.Filled.List, tint = Color(0xFFC2410C),
                             title = "更新记录",
                             subtitle = "每个版本更新了哪些功能",
                             status = null, action = "查看", onClick = onChangelog)
                         SettingsDivider()
                         SettingsRow(
+                            icon = Icons.Filled.Home, tint = Ui.Ink,
                             title = "项目主页",
                             subtitle = "github.com/serven918/call-recording-copy",
                             status = null, action = "打开", onClick = {
@@ -1015,42 +1066,46 @@ private fun SettingsPage(
 
 @Composable
 private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Text(title, fontSize = 13.sp, color = Color.Gray,
-        modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp))
-    Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = Color.White),
+    Text(title, fontSize = 13.sp, color = Ui.Sub, fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(start = 6.dp, top = 20.dp, bottom = 8.dp))
+    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Ui.Card),
         modifier = Modifier.fillMaxWidth()) {
         Column(content = content)
     }
 }
 
 @Composable
-private fun SettingsDivider() = HorizontalDivider(Modifier.padding(start = 16.dp), color = Color(0xFFEEEEEE))
+private fun SettingsDivider() = HorizontalDivider(Modifier.padding(start = 60.dp), color = Ui.Line)
 
 /** 设置行：标题 + 说明；右侧是状态（✓ / !）和操作按钮 */
 @Composable
 private fun SettingsRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color,
     title: String, subtitle: String, status: Boolean?, action: String?, onClick: (() -> Unit)?,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, fontSize = 12.sp, color = if (status == false) Red else Color.Gray,
+        IconTile(icon, tint)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink)
+            Text(subtitle, fontSize = 12.sp, color = if (status == false) Ui.Red else Ui.Sub,
                 lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
         }
         when (status) {
-            true -> Text("✓", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                modifier = Modifier.padding(start = 8.dp))
-            false -> Text("!", color = Red, fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                modifier = Modifier.padding(start = 8.dp))
+            true -> Icon(Icons.Filled.CheckCircle, contentDescription = "正常", tint = Ui.Green,
+                modifier = Modifier.padding(start = 8.dp).size(20.dp))
+            false -> Icon(Icons.Filled.Warning, contentDescription = "需要处理", tint = Ui.Red,
+                modifier = Modifier.padding(start = 8.dp).size(20.dp))
             null -> {}
         }
         if (action != null && onClick != null) {
-            Text("$action ›", color = Blue, fontSize = 14.sp, modifier = Modifier.padding(start = 10.dp))
+            Text(action, color = Ui.Primary, fontSize = 14.sp, modifier = Modifier.padding(start = 10.dp))
+            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = Ui.Faint,
+                modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -1080,6 +1135,7 @@ private fun RecordCard(
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val player by AudioPlayer.state.collectAsStateWithLifecycle()
     val isMine = player.recordId == r.id
+    val name = remember(r.title) { contactName(r.title) }
     fun playAt(ms: Int) {
         if (!AudioPlayer.play(ctx, r, ms)) Toast.makeText(ctx, "找不到录音文件（可能已删除）", Toast.LENGTH_SHORT).show()
     }
@@ -1091,84 +1147,113 @@ private fun RecordCard(
         if (!AudioPlayer.playSegment(ctx, r, start, end))
             Toast.makeText(ctx, "找不到录音文件（可能已删除）", Toast.LENGTH_SHORT).show()
     }
-    // 各语言句数，例如「韩 12 · 中 30」
-    val counts = r.segments.groupingBy { it.lang }.eachCount().entries
-        .sortedByDescending { it.value }
-        .joinToString(" · ") { "${langLabel(it.key)} ${it.value}" }
-        .ifEmpty { "0 句" }
+    // 出现过的语言（按句数多少排序）
+    val langs = r.segments.groupingBy { it.lang }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
 
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (selecting && checked) Color(0xFFFFF1F1) else Color.White),
+            containerColor = if (selecting && checked) Ui.PrimarySoft else Ui.Card),
         modifier = Modifier.fillMaxWidth().clickable { if (selecting) onToggle() else expanded = !expanded }
     ) {
-        Column(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)) {
+        Column(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)) {
+            // ---- 头部：头像 + 联系人 + 时间 / 时长 + 语言 ----
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(r.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
-                    Text("${fmt.format(Date(r.id))} · ${formatOffset(r.durationMs)} · $counts" +
-                        when {
-                            r.engine == "offline" -> " · 旧版离线识别"
-                            !r.translated -> " · 只识别"
-                            else -> " · 识别+翻译"
-                        } + if (r.audioDeleted) " · 录音已删除" else "",
-                        fontSize = 12.sp, color = Color.Gray)
+                Avatar(name)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Ui.Ink,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
+                        Text("${fmt.format(Date(r.id))} · ${formatOffset(r.durationMs)}",
+                            fontSize = 12.sp, color = Ui.Sub)
+                        langs.take(3).forEach {
+                            Spacer(Modifier.width(5.dp)); LangChip(it, small = true)
+                        }
+                    }
                 }
                 if (selecting) {
                     Checkbox(checked = checked, onCheckedChange = { onToggle() })
                 } else {
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Filled.Delete, contentDescription = "删除", tint = Color(0xFF9E9E9E))
-                    }
+                    Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null, tint = Ui.Faint, modifier = Modifier.padding(end = 8.dp))
                 }
             }
+
             if (!expanded || selecting) {
-                Text(r.segments.firstOrNull()?.mainLine(r.translated) ?: "（没有识别到内容）",
-                    maxLines = 1, fontSize = 14.sp, color = Color.DarkGray,
-                    modifier = Modifier.padding(end = 10.dp, top = 4.dp))
+                // ---- 收起：显示第一句预览 ----
+                Text(r.segments.firstOrNull()?.mainLine(r.translated) ?: "没有识别到内容",
+                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    fontSize = 14.sp, lineHeight = 20.sp, color = Color(0xFF3B4250),
+                    modifier = Modifier.padding(start = 52.dp, end = 10.dp, top = 6.dp))
             } else {
+                // ---- 展开：标签 ----
+                Row(Modifier.padding(start = 52.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when {
+                        r.engine == "offline" -> Pill("旧版离线识别", Ui.Amber, Ui.AmberSoft)
+                        !r.translated -> Pill("只识别", Ui.Sub, Color(0xFFEFF1F4))
+                        else -> Pill("识别+翻译", Ui.Primary, Ui.PrimarySoft)
+                    }
+                    Pill("${r.segments.size} 句", Ui.Sub, Color(0xFFEFF1F4))
+                    if (r.audioDeleted) Pill("录音已删除", Ui.Red, Ui.RedSoft)
+                }
+
                 // ---- 播放录音 ----
                 if (!r.audioDeleted) {
                     if (isMine) LaunchedEffect(player.playing) {
                         while (player.playing) { AudioPlayer.tick(); kotlinx.coroutines.delay(200) }
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 10.dp),
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp, end = 8.dp)
+                        .background(Color(0xFFF3F5F9), RoundedCornerShape(12.dp)).padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        FilledTonalButton(
+                        FilledIconButton(
                             onClick = { if (isMine && player.playing) AudioPlayer.pause() else playAt(-1) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
-                            if (isMine && player.playing) Text("❚❚ 暂停", fontSize = 13.sp)
-                            else {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(" 播放录音", fontSize = 13.sp)
-                            }
+                            if (isMine && player.playing) Text("❚❚", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            else Icon(Icons.Filled.PlayArrow, contentDescription = "播放录音")
                         }
-                        if (isMine && player.durationMs > 0) {
+                        val dur = if (isMine && player.durationMs > 0) player.durationMs else r.durationMs.toInt()
+                        val pos = if (isMine) player.positionMs else 0
+                        if (isMine) {
                             Slider(
-                                value = player.positionMs.toFloat(),
+                                value = pos.toFloat().coerceIn(0f, dur.coerceAtLeast(1).toFloat()),
                                 onValueChange = { AudioPlayer.seekTo(it.toInt()) },
-                                valueRange = 0f..player.durationMs.toFloat(),
+                                valueRange = 0f..dur.coerceAtLeast(1).toFloat(),
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                             )
-                            Text("${formatOffset(player.positionMs.toLong())}/${formatOffset(player.durationMs.toLong())}",
-                                fontSize = 11.sp, color = Color.Gray)
+                        } else {
+                            // 还没播放：只显示一条细进度条
+                            LinearProgressIndicator(
+                                progress = { 0f }, trackColor = Color(0xFFDCE1E8), drawStopIndicator = {},
+                                modifier = Modifier.weight(1f).padding(horizontal = 12.dp).height(4.dp)
+                                    .clip(CircleShape))
                         }
+                        Text("${formatOffset(pos.toLong())} / ${formatOffset(dur.toLong())}",
+                            fontSize = 11.sp, color = Ui.Sub, modifier = Modifier.padding(end = 6.dp))
                     }
-                    Text("点任意一句只播放那一句", fontSize = 11.sp, color = Color.Gray)
+                    Text("点任意一句只播放那一句", fontSize = 11.sp, color = Ui.Faint,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp))
                 }
+
+                // ---- 逐句内容 ----
                 Spacer(Modifier.height(6.dp))
                 r.segments.forEachIndexed { i, s ->
                     // 正在单句播放的那一句高亮
                     val active = isMine && player.playing && player.segStartMs == s.offsetMs.toInt()
-                    Box(Modifier.fillMaxWidth()
-                        .background(if (active) Color(0xFFE8F0FE) else Color.Transparent, RoundedCornerShape(6.dp))
+                    Box(Modifier.fillMaxWidth().padding(end = 8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) Ui.PrimarySoft else Color.Transparent)
                         .clickable(enabled = !r.audioDeleted) {
                             if (active) AudioPlayer.pause() else playSentence(i)
                         }) { SegmentRow(s, r.translated) }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (r.segments.isEmpty()) {
+                    Text("没有识别到内容", fontSize = 14.sp, color = Ui.Sub, modifier = Modifier.padding(8.dp))
+                }
+
+                // ---- 操作 ----
+                HorizontalDivider(Modifier.padding(top = 8.dp, end = 8.dp), color = Ui.Line)
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = {
                         if (!Engine.hasKey(ctx)) {
                             Toast.makeText(ctx, "请先在「设置」里填写 API 密钥", Toast.LENGTH_SHORT).show()
@@ -1176,11 +1261,21 @@ private fun RecordCard(
                             Toast.makeText(ctx, "正在按当前模式重新识别…", Toast.LENGTH_SHORT).show()
                             thread { Scanner.rerun(ctx.applicationContext, r) }
                         }
-                    }) { Text("重新识别") }
+                    }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Text(" 重新识别", fontSize = 13.sp)
+                    }
                     TextButton(onClick = {
                         clipboard.setText(AnnotatedString(r.toPlainText()))
                         Toast.makeText(ctx, "已复制全部文字", Toast.LENGTH_SHORT).show()
-                    }) { Text("复制文字") }
+                    }) {
+                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Text(" 复制文字", fontSize = 13.sp)
+                    }
+                    TextButton(onClick = onDelete) {
+                        Icon(Icons.Filled.Delete, contentDescription = null, tint = Ui.Red, modifier = Modifier.size(17.dp))
+                        Text(" 删除", fontSize = 13.sp, color = Ui.Red)
+                    }
                 }
             }
         }
@@ -1189,23 +1284,17 @@ private fun RecordCard(
 
 @Composable
 private fun SegmentRow(s: Segment, translated: Boolean) {
-    val color = when (s.lang) { "ko" -> KoColor; "zh" -> ZhColor; "en" -> EnColor; else -> Color(0xFF475569) }
-    Row(Modifier.padding(vertical = 4.dp).padding(end = 10.dp)) {
-        Text(
-            langLabel(s.lang),
-            color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .background(color, RoundedCornerShape(4.dp))
-                .padding(horizontal = 5.dp, vertical = 1.dp)
-        )
-        Text(formatOffset(s.offsetMs), fontSize = 11.sp, color = Color.Gray,
-            modifier = Modifier.padding(horizontal = 6.dp).padding(top = 2.dp))
-        Column(Modifier.weight(1f)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp)) {
+        Column(Modifier.width(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            LangChip(s.lang)
+            Text(formatOffset(s.offsetMs), fontSize = 10.sp, color = Ui.Faint, modifier = Modifier.padding(top = 3.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 8.dp)) {
             // 大字：中文（中文原话，或其他语言的中文译文）；只识别模式下是原话
-            Text(s.mainLine(translated), fontSize = 15.sp)
+            Text(s.mainLine(translated), fontSize = 15.sp, lineHeight = 22.sp, color = Ui.Ink)
             // 小字：其他语言的原话；中文句子的韩文译文
             s.subLine(translated)?.let {
-                Text(it, fontSize = 12.sp, color = Color.Gray, lineHeight = 16.sp)
+                Text(it, fontSize = 13.sp, color = Ui.Sub, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }

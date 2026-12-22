@@ -41,8 +41,9 @@ enum class Brand(val label: String) {
                 Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
-        fun ignoringBatteryOptimizations(ctx: Context): Boolean =
+        fun ignoringBatteryOptimizations(ctx: Context): Boolean = runCatching {
             ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+        }.getOrDefault(true)   // 个别系统查询失败时，不提示也不闪退
 
         /** 弹出系统对话框：允许本 App 不受电池优化限制 */
         @SuppressLint("BatteryLife")
