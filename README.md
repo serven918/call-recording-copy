@@ -5,9 +5,9 @@
 
 
 ## 下载安装
-最新版 APK：[apk/CallTranscript-v2.9.apk](apk/CallTranscript-v2.9.apk)（点进去后点右边的「Download raw file / 下载」按钮）。
+最新版 APK：[apk/CallTranscript-v3.0.apk](apk/CallTranscript-v3.0.apk)（点进去后点右边的「Download raw file / 下载」按钮）。
 传到手机上安装即可；可以直接覆盖安装旧版本，记录会保留。
-装好后，以后在 App「设置 → 关于 → 检查更新」里就能直接更新。
+装好后，有新版本时 App 会自动下载，下载好后提示安装；也可以在「设置 → 关于 → 检查更新」手动检查。
 
 ## 发布新版本（给维护者）
 1. 修改 `app/build.gradle.kts` 的 `versionCode`（加 1）和 `versionName`，在 `Changelog.kt` 最上面加这一版的更新内容
@@ -58,6 +58,7 @@ App 会识别手机品牌，在「设置」里给出该品牌开启自动通话�
 想让 GitHub 自动编译出能覆盖安装的 APK，可以把签名文件存成仓库的 Secret 再在工作流里还原。
 
 ## 版本记录（App 里点版本号也能看到）
+- v3.0：设置放回右上角；自动更新（后台下载，下载好提示安装）；新的更新提示
 - v2.9：Material Design 3 风格（底部导航）、深色模式、动态取色；长按复制译文；删除记录同时删除录音
 - v2.8：界面全面优化（统一样式、联系人头像、彩色提示横幅、设置图标）
 - v2.7：识别 / 翻译失败后每隔 1 小时自动重试，直到成功

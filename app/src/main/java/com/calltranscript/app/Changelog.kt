@@ -3,6 +3,11 @@ package com.calltranscript.app
 /** 应用内「更新记录」：每次更新都在最上面加一条 */
 object Changelog {
     val entries: List<Pair<String, List<String>>> = listOf(
+        "3.0" to listOf(
+            "设置放回右上角（齿轮图标），去掉底部导航栏；设置页里手机导航键正常显示",
+            "自动更新：发现新版本后在后台自动下载，下载好后弹出安装提示（App 不在前台时发通知）",
+            "更新提示重新设计：版本对比、编号的更新内容、下载进度",
+        ),
         "2.9" to listOf(
             "界面改为 Material Design 3（MD）风格：顶部标题栏 + 底部导航栏「通话记录 / 设置」",
             "设置变成底部导航里的页面，底部导航栏和手机导航键一直可见",

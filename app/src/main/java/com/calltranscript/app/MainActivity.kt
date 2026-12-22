@@ -286,6 +286,11 @@ private fun MainScreen(resumeTick: Int) {
         containerColor = Ui.Bg,
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (tab == 1) IconButton(onClick = { tab = 0 }) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (tab == 0) "通话记录文案" else "设置", fontWeight = FontWeight.Bold)
@@ -296,24 +301,18 @@ private fun MainScreen(resumeTick: Int) {
                                 .padding(horizontal = 6.dp, vertical = 2.dp))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Ui.Bg, titleContentColor = Ui.Ink)
-            )
-        },
-        bottomBar = {
-            NavigationBar(containerColor = Ui.Card) {
-                NavigationBarItem(
-                    selected = tab == 0, onClick = { tab = 0 },
-                    icon = { Icon(Icons.Filled.Phone, contentDescription = null) },
-                    label = { Text("通话记录") })
-                NavigationBarItem(
-                    selected = tab == 1, onClick = { tab = 1 },
-                    icon = {
+                actions = {
+                    // 设置在右上角（和原来一样）；有新版本或设置没完成时显示红点
+                    if (tab == 0) IconButton(onClick = { tab = 1 }) {
                         BadgedBox(badge = {
-                            if (upd is Updater.State.Available || needsSetup) Badge(containerColor = Ui.Red)
-                        }) { Icon(Icons.Filled.Settings, contentDescription = null) }
-                    },
-                    label = { Text("设置") })
-            }
+                            if (upd is Updater.State.Available || upd is Updater.State.Ready || needsSetup)
+                                Badge(containerColor = Ui.Red)
+                        }) { Icon(Icons.Filled.Settings, contentDescription = "设置") }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Ui.Bg, titleContentColor = Ui.Ink,
+                    navigationIconContentColor = Ui.Ink, actionIconContentColor = Ui.Ink)
+            )
         }
     ) { inner ->
       if (tab == 1) {
@@ -554,6 +553,14 @@ private fun MainScreen(resumeTick: Int) {
             }
         )
     }
+    // ---- 自动更新：新版本在后台下载好后，弹出安装提示 ----
+    var updateDismissed by remember { mutableStateOf(false) }
+    (upd as? Updater.State.Ready)?.takeIf { it.auto && !updateDismissed }?.let { r ->
+        UpdateDialog(
+            current = versionName, info = r.info, downloading = null,
+            confirm = "立即安装", onConfirm = { Updater.install(ctx, r.file) },
+            onDismiss = { updateDismissed = true })
+    }
     if (showKeyDialog) {
         ApiKeyDialog(
             onDone = {
@@ -733,6 +740,53 @@ private fun AutoDeleteDialog(
     )
 }
 
+/** 更新提示：版本对比 + 更新内容 + 下载进度 */
+@Composable
+private fun UpdateDialog(
+    current: String, info: Updater.Info, downloading: Int?,
+    confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Box(Modifier.size(48.dp).background(Ui.PrimarySoft, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, tint = Ui.Primary, modifier = Modifier.size(26.dp))
+            }
+        },
+        title = { Text("发现新版本", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Pill("v$current", Ui.Sub, Ui.Chip)
+                    Text("  →  ", color = Ui.Faint)
+                    Pill("v${info.versionName}", Ui.Primary, Ui.PrimarySoft)
+                }
+                Text("更新内容", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ui.Ink,
+                    modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+                Column(Modifier.fillMaxWidth().background(Ui.Chip, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                    info.notes.forEachIndexed { i, n ->
+                        Row(Modifier.padding(vertical = 3.dp)) {
+                            Text("${i + 1}.", fontSize = 13.sp, color = Ui.Primary, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.width(20.dp))
+                            Text(n, fontSize = 13.sp, lineHeight = 19.sp, color = Ui.Ink)
+                        }
+                    }
+                }
+                if (downloading != null) {
+                    Text("正在下载… $downloading%", fontSize = 13.sp, color = Ui.Sub, modifier = Modifier.padding(top = 12.dp))
+                    LinearProgressIndicator(progress = { downloading / 100f },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(CircleShape))
+                }
+                Text("覆盖安装，通话记录和设置都会保留。第一次安装更新时，系统可能要求允许本 App「安装未知应用」，允许后回来再点一次安装。",
+                    fontSize = 12.sp, color = Ui.Sub, lineHeight = 17.sp, modifier = Modifier.padding(top = 12.dp))
+            }
+        },
+        confirmButton = { Button(onClick = onConfirm, enabled = downloading == null) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("稍后") } }
+    )
+}
+
 /** 各品牌开启自动通话录音的方法（当前手机品牌排在最前面） */
 @Composable
 private fun RecordingGuideDialog(onDismiss: () -> Unit) {
@@ -880,32 +934,22 @@ private fun SettingsPage(
             is Updater.State.Ready -> u.info
             else -> null
         }
-        if (info == null) showUpdate = false else AlertDialog(
-            onDismissRequest = { showUpdate = false },
-            title = { Text("发现新版本 v${info.versionName}") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("当前版本 v$versionName", fontSize = 13.sp, color = Ui.Sub)
-                    Text("更新内容：", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                    info.notes.forEach { Text("• $it", fontSize = 13.sp, lineHeight = 19.sp) }
-                    (updState as? Updater.State.Downloading)?.let { d ->
-                        Text("正在下载… ${d.percent}%", fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-                        LinearProgressIndicator(progress = { d.percent / 100f },
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                    }
-                    Text("直接覆盖安装，记录和设置都会保留。第一次安装更新时，系统可能要求允许本 App「安装未知应用」，允许后回来再点一次「安装」。",
-                        fontSize = 12.sp, color = Ui.Sub, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp))
-                }
+        if (info == null) showUpdate = false else UpdateDialog(
+            current = versionName, info = info,
+            downloading = (updState as? Updater.State.Downloading)?.percent,
+            confirm = when (updState) {
+                is Updater.State.Downloading -> "下载中…"
+                is Updater.State.Ready -> "立即安装"
+                else -> "下载并安装"
             },
-            confirmButton = {
+            onConfirm = {
                 when (val u = updState) {
-                    is Updater.State.Downloading -> TextButton(onClick = {}, enabled = false) { Text("下载中…") }
-                    is Updater.State.Ready -> TextButton(onClick = { Updater.install(ctx, u.file) }) { Text("安装") }
-                    else -> TextButton(onClick = { Updater.download(ctx, info) }) { Text("下载并安装") }
+                    is Updater.State.Downloading -> {}
+                    is Updater.State.Ready -> Updater.install(ctx, u.file)
+                    else -> Updater.download(ctx, info)
                 }
             },
-            dismissButton = { TextButton(onClick = { showUpdate = false }) { Text("稍后") } }
-        )
+            onDismiss = { showUpdate = false })
     }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp)) {

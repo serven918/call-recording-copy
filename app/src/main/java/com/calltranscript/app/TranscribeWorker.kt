@@ -28,6 +28,7 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try { setForeground(foregroundInfo()) } catch (_: Exception) { /* 后台限制时照常运行 */ }
         runCatching { AutoClean.run(applicationContext) }          // 自动删除过期记录和录音
+        runCatching { Updater.autoCheck(applicationContext) }      // 自动检查、下载新版本
         val needRetry = Scanner.processNew(applicationContext) { isStopped }
         if (needRetry && runAttemptCount < 20) Result.retry() else Result.success()
     }
