@@ -87,7 +87,7 @@ object AutoClean {
 class CleanWorker(ctx: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         runCatching { AutoClean.run(applicationContext) }
-        runCatching { Updater.autoCheck(applicationContext) }
+        runCatching { Updater.backgroundCheck(applicationContext) }
         return Result.success()
     }
 

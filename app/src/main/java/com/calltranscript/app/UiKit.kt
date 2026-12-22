@@ -3,7 +3,6 @@ package com.calltranscript.app
 import android.content.Context
 import androidx.activity.enableEdgeToEdge
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -13,6 +12,11 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,99 +40,204 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** 外观设置：深色模式（跟随系统 / 浅色 / 深色）+ 动态取色（跟随壁纸，安卓 12+） */
+/**
+ * 风格（和 DM 套装一样）：白色 / 黑色 / 护眼绿，在设置里点色块切换，马上生效。
+ * 颜色值照搬 DM 的 Ui.loadTheme。
+ */
 object ThemePrefs {
-    const val SYSTEM = "system"; const val LIGHT = "light"; const val DARK = "dark"
-    private val _mode = MutableStateFlow(SYSTEM)
-    private val _dynamic = MutableStateFlow(true)
-    val mode: StateFlow<String> = _mode
-    val dynamic: StateFlow<Boolean> = _dynamic
+    const val WHITE = "default"; const val BLACK = "dark"; const val GREEN = "green"
+    private val _style = MutableStateFlow(WHITE)
+    val style: StateFlow<String> = _style
     private fun sp(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     fun init(ctx: Context) {
-        _mode.value = sp(ctx).getString("theme_mode", SYSTEM) ?: SYSTEM
-        _dynamic.value = sp(ctx).getBoolean("theme_dynamic", true)
+        val s = sp(ctx).getString("dm_style", null)
+            ?: if (sp(ctx).getString("theme_mode", "") == "dark") BLACK else WHITE   // 从旧版「深色模式」迁移
+        _style.value = if (s == BLACK || s == GREEN) s else WHITE
     }
-    fun setMode(ctx: Context, m: String) { _mode.value = m; sp(ctx).edit().putString("theme_mode", m).apply() }
-    fun setDynamic(ctx: Context, d: Boolean) { _dynamic.value = d; sp(ctx).edit().putBoolean("theme_dynamic", d).apply() }
-    val dynamicSupported get() = Build.VERSION.SDK_INT >= 31
+    fun setStyle(ctx: Context, s: String) { _style.value = s; sp(ctx).edit().putString("dm_style", s).apply() }
 }
 
-val LocalDarkTheme = staticCompositionLocalOf { false }
+/** 一种风格的全部颜色 */
+data class DmPalette(
+    val accent: Color, val text: Color, val card: Color, val sel: Color, val muted: Color,
+    val line: Color, val bg: Color, val chip: Color, val gradA: Color, val gradB: Color,
+    val top: List<Color>, val dark: Boolean,
+)
 
-/** App 主题：Material Design 3，支持深色模式和动态取色；状态栏 / 导航栏图标颜色跟着变 */
+val LocalPalette = staticCompositionLocalOf { Ui.palette(ThemePrefs.WHITE) }
+
+/** App 主题：DM 风格的配色 + Material 组件（按钮、开关、对话框）跟着配色走 */
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val mode by ThemePrefs.mode.collectAsState()
-    val dynamic by ThemePrefs.dynamic.collectAsState()
-    val dark = when (mode) { ThemePrefs.DARK -> true; ThemePrefs.LIGHT -> false; else -> isSystemInDarkTheme() }
-    val scheme = when {
-        dynamic && ThemePrefs.dynamicSupported -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> Ui.darkScheme
-        else -> Ui.lightScheme
-    }
+    val style by ThemePrefs.style.collectAsState()
+    val p = Ui.palette(style)
+    val scheme = (if (p.dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = p.accent, onPrimary = Color.White,
+        primaryContainer = p.sel, onPrimaryContainer = p.text,
+        secondaryContainer = p.sel, onSecondaryContainer = p.text,
+        background = p.bg, surface = p.card, onSurface = p.text, onSurfaceVariant = p.muted,
+        surfaceContainerLowest = p.card, surfaceContainerLow = p.card, surfaceContainer = p.card,
+        surfaceContainerHigh = p.card, surfaceContainerHighest = p.chip,
+        outline = p.line, outlineVariant = p.line,
+        error = Color(0xFFD93A3A),
+    )
     val activity = ctx as? androidx.activity.ComponentActivity
-    LaunchedEffect(dark) {
+    LaunchedEffect(style) {
+        // 顶栏是渐变色：状态栏图标用白色；底部导航键按页面底色深浅
         val t = android.graphics.Color.TRANSPARENT
-        val style = if (dark) androidx.activity.SystemBarStyle.dark(t) else androidx.activity.SystemBarStyle.light(t, t)
-        activity?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        activity?.enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.dark(t),
+            navigationBarStyle = if (p.dark) androidx.activity.SystemBarStyle.dark(t)
+                else androidx.activity.SystemBarStyle.light(t, t))
     }
-    CompositionLocalProvider(LocalDarkTheme provides dark) {
+    CompositionLocalProvider(LocalPalette provides p) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
 }
 
-/** 统一配色：都从当前主题取，浅色 / 深色 / 动态取色自动适配 */
+/** 统一配色：从当前风格取 */
 object Ui {
-    val lightScheme = lightColorScheme(
-        primary = Color(0xFF1F6FEB), onPrimary = Color.White,
-        primaryContainer = Color(0xFFDCE8FD), onPrimaryContainer = Color(0xFF0B3D91),
-        secondaryContainer = Color(0xFFDCE8FD), onSecondaryContainer = Color(0xFF0B3D91),
-        background = Color(0xFFF4F6FA), surface = Color(0xFFF4F6FA),
-        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F8FB),
-        surfaceContainer = Color(0xFFEFF2F7), surfaceContainerHigh = Color(0xFFE9ECF2),
-        surfaceContainerHighest = Color(0xFFE3E7EE),
-        onSurface = Color(0xFF1B1F27), onSurfaceVariant = Color(0xFF5F6673),
-        outline = Color(0xFF9AA1AD), outlineVariant = Color(0xFFE3E6EC), error = Color(0xFFDC2626),
-    )
-    val darkScheme = darkColorScheme(
-        primary = Color(0xFF9DC1FF), onPrimary = Color(0xFF0B2E66),
-        primaryContainer = Color(0xFF1D3C73), onPrimaryContainer = Color(0xFFDCE8FD),
-        secondaryContainer = Color(0xFF1D3C73), onSecondaryContainer = Color(0xFFDCE8FD),
-        background = Color(0xFF111318), surface = Color(0xFF111318),
-        surfaceContainerLowest = Color(0xFF0C0E12), surfaceContainerLow = Color(0xFF191C21),
-        surfaceContainer = Color(0xFF1D2026), surfaceContainerHigh = Color(0xFF23272E),
-        surfaceContainerHighest = Color(0xFF2D3139),
-        onSurface = Color(0xFFE3E6EC), onSurfaceVariant = Color(0xFFA9B0BC),
-        outline = Color(0xFF7C8492), outlineVariant = Color(0xFF30343C), error = Color(0xFFF87171),
-    )
+    fun palette(style: String) = when (style) {
+        ThemePrefs.BLACK -> DmPalette(
+            accent = Color(0xFF4B8DFF), text = Color(0xFFE6E8EB), card = Color(0xFF1F2227), sel = Color(0xFF2A3A55),
+            muted = Color(0xFF8D939C), line = Color(0xFF2E3238), bg = Color(0xFF17191D), chip = Color(0xFF2A2E34),
+            gradA = Color(0xFF3B82F6), gradB = Color(0xFF6366F1),
+            top = listOf(Color(0xFF24272D), Color(0xFF1C1F24)), dark = true)
+        ThemePrefs.GREEN -> DmPalette(
+            accent = Color(0xFF16A34A), text = Color(0xFF2B3A2E), card = Color(0xFFF8FCF6), sel = Color(0xFFDCEFDC),
+            muted = Color(0xFF6B7D6E), line = Color(0xFFD6E6D2), bg = Color(0xFFEEF6EC), chip = Color(0xFFE1EEDD),
+            gradA = Color(0xFF4ADE80), gradB = Color(0xFF16A34A),
+            top = listOf(Color(0xFF4ADE80), Color(0xFF16A34A)), dark = false)
+        else -> DmPalette(
+            accent = Color(0xFF1A6EF5), text = Color(0xFF1D2129), card = Color.White, sel = Color(0xFFE3EDFF),
+            muted = Color(0xFF7A808A), line = Color(0xFFE3E5E9), bg = Color(0xFFF4F5F7), chip = Color(0xFFF1F3F7),
+            gradA = Color(0xFF3B82F6), gradB = Color(0xFF6366F1),
+            top = listOf(Color(0xFF458FFF), Color(0xFF335CF5), Color(0xFF4D38DB)), dark = false)
+    }
 
-    private val dark @Composable get() = LocalDarkTheme.current
-    private val cs @Composable get() = MaterialTheme.colorScheme
+    private val p @Composable get() = LocalPalette.current
+    val dark @Composable get() = p.dark
 
-    val Primary @Composable get() = cs.primary
-    val PrimarySoft @Composable get() = cs.primaryContainer
-    val OnPrimarySoft @Composable get() = cs.onPrimaryContainer
-    val Bg @Composable get() = if (dark) cs.surface else cs.surfaceContainer          // 页面底色
-    val Card @Composable get() = if (dark) cs.surfaceContainerHigh else cs.surfaceContainerLowest  // 卡片
-    val Chip @Composable get() = if (dark) cs.surfaceContainerHighest else cs.surfaceContainerHigh // 小标签 / 播放条底色
-    val Ink @Composable get() = cs.onSurface              // 主要文字
-    val Sub @Composable get() = cs.onSurfaceVariant       // 次要文字
-    val Faint @Composable get() = cs.outline              // 更弱的文字
-    val Line @Composable get() = cs.outlineVariant        // 分隔线
-    val Green @Composable get() = if (dark) Color(0xFF4ADE80) else Color(0xFF16A34A)
-    val GreenSoft @Composable get() = if (dark) Color(0xFF14321F) else Color(0xFFE7F6EC)
-    val Red @Composable get() = if (dark) Color(0xFFF87171) else Color(0xFFDC2626)
-    val RedSoft @Composable get() = if (dark) Color(0xFF3A1A1C) else Color(0xFFFDECEC)
-    val Amber @Composable get() = if (dark) Color(0xFFFBBF24) else Color(0xFFB45309)
-    val AmberSoft @Composable get() = if (dark) Color(0xFF3A2C10) else Color(0xFFFFF4E0)
+    val Primary @Composable get() = p.accent
+    val PrimarySoft @Composable get() = p.sel
+    val OnPrimarySoft @Composable get() = p.accent
+    val Bg @Composable get() = p.bg
+    val Card @Composable get() = p.card
+    val Chip @Composable get() = p.chip
+    val Ink @Composable get() = p.text
+    val Sub @Composable get() = p.muted
+    val Faint @Composable get() = p.muted.copy(alpha = 0.75f)
+    val Line @Composable get() = p.line
+    val Green @Composable get() = Color(0xFF15A35B)
+    val GreenSoft @Composable get() = if (p.dark) Color(0xFF173225) else Color(0xFFE4F5EB)
+    val Red @Composable get() = Color(0xFFD93A3A)
+    val RedSoft @Composable get() = if (p.dark) Color(0xFF3A1D1D) else Color(0xFFFCE9E9)
+    val Amber @Composable get() = Color(0xFFD98B00)
+    val AmberSoft @Composable get() = if (p.dark) Color(0xFF3A2D12) else Color(0xFFFFF3DC)
+    /** 主要按钮的渐变 */
+    val ButtonBrush @Composable get() = Brush.linearGradient(listOf(p.gradA, p.gradB))
+    /** 顶栏的渐变（左上到右下） */
+    val TopBrush @Composable get() = Brush.linearGradient(p.top)
 
-    /** 语言标签颜色（深浅色都清楚） */
+    /** 语言标签颜色 */
     fun langColor(lang: String) = when (lang) {
         "ko" -> Color(0xFF0E7C74); "zh" -> Color(0xFFC2410C); "en" -> Color(0xFF6D28D9)
         "ja" -> Color(0xFFBE185D); else -> Color(0xFF475569)
     }
+}
+
+/** App 图标（顶栏 / 关于页用）：蓝底 + 电话和文字横线 */
+@Composable
+fun AppIcon(size: Dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.26f)).background(Color(0xFF1F6FEB)),
+        contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = null, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/**
+ * DM 风格的顶栏：渐变底色、白色文字。
+ * 首页：App 图标 + 名字 v版本号，右边一排图标；里面的页面：左边白色返回箭头 + 标题。
+ */
+@Composable
+fun DmTopBar(
+    title: String, version: String? = null, onBack: (() -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().background(Ui.TopBrush).statusBarsPadding()
+            .heightIn(min = 56.dp).padding(start = if (onBack != null) 4.dp else 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
+            }
+        } else {
+            AppIcon(34.dp)
+            Spacer(Modifier.width(10.dp))
+        }
+        Row(Modifier.weight(1f).then(if (onTitleClick != null) Modifier.clickable(onClick = onTitleClick) else Modifier),
+            verticalAlignment = Alignment.Bottom) {
+            Text(title, color = Color.White, fontSize = if (onBack != null) 19.sp else 20.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            if (version != null) Text("v$version", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp, bottom = 3.dp))
+        }
+        CompositionLocalProvider(LocalContentColor provides Color.White) { actions() }
+    }
+}
+
+/** 顶栏下面一排一样宽的圆角按钮（DM：全部开始 / 全部暂停 / 批量删除 这样的一排） */
+@Composable
+fun DmActionRow(items: List<Triple<String, Color?, () -> Unit>>) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.forEach { (label, color, onClick) ->
+            val c = color ?: Ui.Primary
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                .background(if (Ui.dark) Color(0xFF262A30) else Ui.Card)
+                .border(1.dp, c.copy(alpha = if (Ui.dark) 0.33f else 0.25f), RoundedCornerShape(12.dp))
+                .clickable(onClick = onClick).padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center) {
+                Text(label, color = c, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** DM 风格按钮：主要按钮是渐变色白字，次要按钮是卡片色加细边框 */
+@Composable
+fun DmButton(text: String, primary: Boolean = true, modifier: Modifier = Modifier,
+             enabled: Boolean = true, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier.heightIn(min = 42.dp).clip(shape)
+            .then(if (primary) Modifier.background(if (enabled) Ui.ButtonBrush else Brush.linearGradient(listOf(Ui.Sub, Ui.Sub)))
+                  else Modifier.background(Ui.Card).border(1.dp, Ui.Line, shape))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = if (primary) Color.White else Ui.Ink, fontSize = 15.sp,
+            fontWeight = if (primary) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+    }
+}
+
+/** DM 风格的分组：灰色小标题 + 白色圆角卡片（细边框） */
+@Composable
+fun DmSection(title: String?, content: @Composable ColumnScope.() -> Unit) {
+    if (title != null) Text(title, fontSize = 13.sp, color = Ui.Sub, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp))
+    else Spacer(Modifier.height(12.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ui.Card)
+        .border(1.dp, if (Ui.dark) Color(0x14FFFFFF) else Color(0x0F000000), RoundedCornerShape(16.dp))
+        .padding(horizontal = 10.dp, vertical = 4.dp), content = content)
 }
 
 enum class BannerKind { Info, Warn, Error, Success }

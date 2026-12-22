@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -16,8 +17,13 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 /**
- * 检查更新：读取 GitHub 仓库里的 version.json，发现新版本时下载 APK 并调起系统安装。
- * GitHub 连不上（例如中国大陆网络）时，自动改用 jsDelivr 加速地址。
+ * 检查更新（和 DM 套装的 UpdateGate 一样）：
+ *  - 打开 App 时检查；App 一直开着时，每次回到界面距上次检查超过 10 分钟就再查一次
+ *  - 有新版本就弹出不能关闭的更新窗口，列出比当前版本新的每个版本的更新内容，必须更新
+ *  - 点「立即更新」先再确认一次最新版本，再下载（显示百分比、大小、速度），下载完自动打开安装界面
+ *  - 后台任务也会检查，发现新版本先在后台下载好，打开 App 时直接点「安装」
+ *  - 网络不通、GitHub 读不到时不拦，照常使用
+ * 版本信息在 GitHub 仓库根目录的 version.json；GitHub 连不上时改用 jsDelivr 加速地址。
  */
 object Updater {
     private const val REPO = "serven918/call-recording-copy"
@@ -26,22 +32,29 @@ object Updater {
         "https://cdn.jsdelivr.net/gh/$REPO@main/",
     )
     const val PAGE = "https://github.com/$REPO"
+    const val APK_PAGE = "https://github.com/$REPO/tree/main/apk"
 
-    data class Info(val versionCode: Int, val versionName: String, val apk: String, val notes: List<String>)
+    /** changelog：比当前版本新的每个版本（新的在前） */
+    data class Info(val versionCode: Int, val versionName: String, val apk: String,
+                    val notes: List<String>, val changelog: List<Changelog.Entry>)
 
     sealed interface State {
         data object Idle : State
         data object Checking : State
         data class UpToDate(val versionName: String) : State
         data class Available(val info: Info) : State
-        data class Downloading(val info: Info, val percent: Int) : State
-        /** auto = 后台自动下载好的（主界面弹出安装提示） */
+        data class Downloading(val info: Info, val done: Long, val total: Long, val speed: Long) : State {
+            val percent get() = if (total > 0) (done * 100 / total).toInt() else 0
+        }
+        /** auto = 后台自动下载好的（打开 App 时直接提示安装） */
         data class Ready(val info: Info, val file: File, val auto: Boolean = false) : State
+        data class DownloadFailed(val info: Info, val msg: String) : State
         data class Failed(val msg: String) : State
     }
 
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state
+    @Volatile private var lastCheck = 0L
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -50,15 +63,21 @@ object Updater {
         if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
     }.getOrDefault(0)
 
-    private fun currentName(ctx: Context) =
+    fun currentName(ctx: Context) =
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
 
-    /**
-     * 自动更新：打开 App、后台任务运行时调用（最多每 6 小时检查一次）。
-     * 发现新版本就在后台自动下载，下载好后弹出安装提示（App 在后台时发通知）。
-     * 安卓规定安装必须由用户点一下确认，所以最后一步需要点「立即安装」。
-     */
-    fun autoCheck(ctx: Context) {
+    /** 回到界面时调用：距上次检查超过 10 分钟就再查一次（和 DM 一样） */
+    fun checkOnOpen(ctx: Context) {
+        restore(ctx)
+        val now = System.currentTimeMillis()
+        if (now - lastCheck < 10 * 60_000L) return
+        if (_state.value.let { it is State.Checking || it is State.Downloading || it is State.Ready }) return
+        lastCheck = now
+        check(ctx, silent = true)
+    }
+
+    /** 后台任务调用：最多每 6 小时查一次，有新版本就先在后台下载好 */
+    fun backgroundCheck(ctx: Context) {
         restore(ctx)
         val st = _state.value
         if (st is State.Ready || st is State.Downloading) return
@@ -69,27 +88,19 @@ object Updater {
         check(ctx, silent = true, autoDownload = true)
     }
 
-    /** 以前已经自动下载好的新版本（App 重启后恢复「待安装」状态） */
+    /** 以前已经下载好的新版本（App 重启后恢复「待安装」） */
     private fun restore(ctx: Context) {
         if (_state.value !is State.Idle) return
         val path = sp(ctx).getString("update_file", null) ?: return
         val f = File(path)
-        val info = runCatching { parseInfo(JSONObject(sp(ctx).getString("update_info", "{}")!!)) }.getOrNull()
+        val info = runCatching { parseInfo(JSONObject(sp(ctx).getString("update_info", "{}")!!), ctx) }.getOrNull()
         if (!f.exists() || info == null || info.versionCode <= currentCode(ctx)) {
             sp(ctx).edit().remove("update_file").remove("update_info").apply()
-            if (f.exists() && info != null && info.versionCode <= currentCode(ctx)) f.delete()
+            if (f.exists() && (info == null || info.versionCode <= currentCode(ctx))) f.delete()
             return
         }
         _state.value = State.Ready(info, f, auto = true)
     }
-
-    private fun parseInfo(json: JSONObject): Info {
-        val notesArr = json.optJSONArray("notes")
-        return Info(json.getInt("versionCode"), json.getString("versionName"), json.getString("apk"),
-            (0 until (notesArr?.length() ?: 0)).map { notesArr!!.getString(it) })
-    }
-    private fun infoJson(i: Info) = JSONObject().put("versionCode", i.versionCode).put("versionName", i.versionName)
-        .put("apk", i.apk).put("notes", org.json.JSONArray(i.notes))
 
     /** 检查是否有新版本（后台线程） */
     fun check(ctx: Context, silent: Boolean = false, autoDownload: Boolean = false) {
@@ -98,24 +109,42 @@ object Updater {
         if (!silent) _state.value = State.Checking
         thread(name = "update-check") {
             try {
-                val info = parseInfo(JSONObject(fetchText("version.json")))
+                val info = parseInfo(JSONObject(fetchText("version.json")), ctx)
                 sp(ctx).edit().putLong("update_checked", System.currentTimeMillis()).apply()
-                _state.value = if (info.versionCode > currentCode(ctx)) State.Available(info)
-                    else if (silent) State.Idle else State.UpToDate(currentName(ctx))
-                if (autoDownload && info.versionCode > currentCode(ctx)) download(ctx, info, auto = true)
+                val cur = _state.value
+                when {
+                    info.versionCode <= currentCode(ctx) ->
+                        _state.value = if (silent) State.Idle else State.UpToDate(currentName(ctx))
+                    // 已经下载好同一个版本：保持「可以安装」
+                    cur is State.Ready && cur.info.versionCode >= info.versionCode -> {}
+                    else -> {
+                        _state.value = State.Available(info)
+                        if (autoDownload) download(ctx, info, auto = true)
+                    }
+                }
             } catch (e: Exception) {
                 Log.w("Updater", "check failed", e)
+                // 检查不到就不拦，照常使用
                 if (!silent) _state.value = State.Failed(
                     if (!Scanner.isOnline(ctx)) "没有网络，请联网后再检查" else "检查更新失败，请稍后再试")
+                else if (_state.value is State.Checking) _state.value = State.Idle
             }
         }
     }
 
-    /** 下载新版本 APK 到 App 缓存，完成后自动调起安装 */
-    fun download(ctx: Context, info: Info, auto: Boolean = false) {
+    /**
+     * 下载新版本安装包。用户点「立即更新」时：先再确认一次最新版本（中间又发布了新版本就下最新的），
+     * 下载完自动打开安装界面；后台自动下载（auto）时：下载好发通知。
+     */
+    fun download(ctx: Context, info0: Info, auto: Boolean = false) {
         if (_state.value is State.Downloading) return
-        _state.value = State.Downloading(info, 0)
+        _state.value = State.Downloading(info0, 0, 0, 0)
         thread(name = "update-download") {
+            var info = info0
+            if (!auto) runCatching {
+                val latest = parseInfo(JSONObject(fetchText("version.json")), ctx)
+                if (latest.versionCode > info.versionCode) info = latest
+            }
             val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, "CallTranscript-v${info.versionName}.apk")
@@ -123,23 +152,26 @@ object Updater {
             for (base in BASES) {
                 try {
                     val c = open(base + info.apk)
-                    val total = c.contentLengthLong.takeIf { it > 0 } ?: 8_000_000L
+                    val total = c.contentLengthLong
+                    var done = 0L
+                    var t0 = System.currentTimeMillis(); var b0 = 0L; var speed = 0L
                     c.inputStream.use { input ->
                         file.outputStream().use { out ->
                             val buf = ByteArray(64 * 1024)
-                            var read = 0L
-                            var lastPct = -1
+                            var lastUi = 0L
                             while (true) {
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 out.write(buf, 0, n)
-                                read += n
-                                val pct = (read * 100 / total).toInt().coerceAtMost(100)
-                                if (pct != lastPct) { lastPct = pct; _state.value = State.Downloading(info, pct) }
+                                done += n
+                                val now = System.currentTimeMillis()
+                                if (now - t0 >= 1000) { speed = (done - b0) * 1000 / (now - t0); t0 = now; b0 = done }
+                                if (now - lastUi >= 300) { lastUi = now; _state.value = State.Downloading(info, done, total, speed) }
                             }
                         }
                     }
-                    // 校验：下载的文件必须是本 App、且版本号正确
+                    if (total > 0 && done < total) throw java.io.IOException("下载不完整")
+                    // 校验：必须是本 App、版本号正确
                     val pi = ctx.packageManager.getPackageArchiveInfo(file.path, 0)
                     val code = if (pi == null) -1L else if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode
                         else @Suppress("DEPRECATION") pi.versionCode.toLong()
@@ -156,9 +188,9 @@ object Updater {
                 }
             }
             file.delete()
-            if (auto) { _state.value = State.Available(info); return@thread }   // 自动下载失败：下次再试，不打扰
-            _state.value = State.Failed("下载失败：" + if (!Scanner.isOnline(ctx)) "没有网络" else
-                (lastErr?.message?.takeIf { it.contains("不完整") } ?: "连不上下载服务器，请稍后再试"))
+            if (auto) { _state.value = State.Available(info); return@thread }   // 后台下载失败：打开 App 时再说
+            _state.value = State.DownloadFailed(info, if (!Scanner.isOnline(ctx)) "没有网络" else
+                (lastErr?.message?.takeIf { it.contains("不完整") } ?: "连不上下载服务器"))
         }
     }
 
@@ -169,9 +201,7 @@ object Updater {
             .setContentText("点这里打开 App 安装更新")
             .setAutoCancel(true)
             .build()
-        runCatching {
-            ctx.getSystemService(android.app.NotificationManager::class.java).notify(20, n)
-        }
+        runCatching { ctx.getSystemService(android.app.NotificationManager::class.java).notify(20, n) }
     }
 
     /** 调起系统安装界面（第一次需要允许「安装未知应用」） */
@@ -188,6 +218,40 @@ object Updater {
     }
 
     fun reset() { _state.value = State.Idle }
+
+    // ---------------- 内部 ----------------
+
+    /** 版本号比较：3.10 > 3.9 */
+    fun cmp(a: String, b: String): Int {
+        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
+            if (d != 0) return d
+        }
+        return 0
+    }
+
+    private fun parseInfo(json: JSONObject, ctx: Context): Info {
+        val notesArr = json.optJSONArray("notes") ?: JSONArray()
+        val notes = (0 until notesArr.length()).map { notesArr.getString(it) }
+        val name = json.getString("versionName")
+        val cur = currentName(ctx)
+        val logArr = json.optJSONArray("changelog")
+        val log = if (logArr != null) (0 until logArr.length()).map { i ->
+            val o = logArr.getJSONObject(i)
+            val items = o.optJSONArray("items") ?: JSONArray()
+            Changelog.Entry(o.getString("version"), o.optString("date"), (0 until items.length()).map { items.getString(it) })
+        }.filter { cmp(it.version, cur) > 0 } else emptyList()
+        return Info(json.getInt("versionCode"), name, json.getString("apk"), notes,
+            log.ifEmpty { listOf(Changelog.Entry(name, json.optString("date"), notes)) })
+    }
+
+    private fun infoJson(i: Info) = JSONObject().put("versionCode", i.versionCode).put("versionName", i.versionName)
+        .put("apk", i.apk).put("notes", JSONArray(i.notes))
+        .put("changelog", JSONArray(i.changelog.map { e ->
+            JSONObject().put("version", e.version).put("date", e.date).put("items", JSONArray(e.items))
+        }))
 
     private fun open(url: String): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -209,4 +273,11 @@ object Updater {
         }
         throw lastErr ?: java.io.IOException("unreachable")
     }
+}
+
+/** 字节数显示：3.1 MB */
+fun fmtBytes(b: Long): String = when {
+    b >= 1L shl 20 -> "%.1f MB".format(b / 1048576.0)
+    b >= 1L shl 10 -> "%.0f KB".format(b / 1024.0)
+    else -> "$b B"
 }

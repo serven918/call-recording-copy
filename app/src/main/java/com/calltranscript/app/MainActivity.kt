@@ -17,6 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -89,7 +90,7 @@ class MainActivity : ComponentActivity() {
         RecordStore.reload()
         CallMonitorService.sync(this)                               // 确保后台服务在运行
         thread { runCatching { AutoClean.run(applicationContext) } } // 自动删除过期记录和录音
-        Updater.autoCheck(this)                                     // 每天自动检查一次新版本
+        Updater.checkOnOpen(this)                                   // 和 DM 一样：打开时检查更新（10 分钟内不重复）
         if (Prefs.isEnabled(this)) TranscribeWorker.runNow(this)   // 打开 App 时补处理漏掉的录音
         resumeTick++
     }
@@ -150,7 +151,8 @@ private fun MainScreen(resumeTick: Int) {
 
     // 底部导航：0 = 通话记录，1 = 设置
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
-    androidx.activity.compose.BackHandler(enabled = tab == 1) { tab = 0 }
+    // 页面：0 = 首页，1 = 设置，2 = 关于（和 DM 一样，右上角进入）
+    androidx.activity.compose.BackHandler(enabled = tab != 0) { tab = 0 }
     var showHelp by remember { mutableStateOf(false) }
     var showKeyDialog by remember { mutableStateOf(false) }
     // 更新后第一次打开，自动显示这次更新的内容
@@ -285,34 +287,23 @@ private fun MainScreen(resumeTick: Int) {
     Scaffold(
         containerColor = Ui.Bg,
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    if (tab == 1) IconButton(onClick = { tab = 0 }) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (tab == 0) "通话记录文案" else "设置", fontWeight = FontWeight.Bold)
-                        if (tab == 0) Text("v$versionName", fontSize = 11.sp, color = Ui.Sub,
-                            modifier = Modifier.padding(start = 8.dp)
-                                .background(Ui.Chip, RoundedCornerShape(6.dp))
-                                .clickable { showChangelog = true }
-                                .padding(horizontal = 6.dp, vertical = 2.dp))
-                    }
-                },
-                actions = {
-                    // 设置在右上角（和原来一样）；有新版本或设置没完成时显示红点
-                    if (tab == 0) IconButton(onClick = { tab = 1 }) {
+            when (tab) {
+                1 -> DmTopBar("设置", onBack = { tab = 0 })
+                2 -> DmTopBar("关于", onBack = { tab = 0 })
+                else -> DmTopBar("通话记录文案", version = versionName, onTitleClick = { showChangelog = true }) {
+                    // 右边一排图标：关于、设置（DM：不要三个点菜单）
+                    IconButton(onClick = { tab = 2 }) {
                         BadgedBox(badge = {
-                            if (upd is Updater.State.Available || upd is Updater.State.Ready || needsSetup)
-                                Badge(containerColor = Ui.Red)
-                        }) { Icon(Icons.Filled.Settings, contentDescription = "设置") }
+                            if (upd is Updater.State.Available || upd is Updater.State.Ready) Badge(containerColor = Ui.Red)
+                        }) { Icon(Icons.Filled.Info, contentDescription = "关于") }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Ui.Bg, titleContentColor = Ui.Ink,
-                    navigationIconContentColor = Ui.Ink, actionIconContentColor = Ui.Ink)
-            )
+                    IconButton(onClick = { tab = 1 }) {
+                        BadgedBox(badge = { if (needsSetup) Badge(containerColor = Ui.Red) }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "设置")
+                        }
+                    }
+                }
+            }
         }
     ) { inner ->
       if (tab == 1) {
@@ -333,9 +324,42 @@ private fun MainScreen(resumeTick: Int) {
             onAutoDelete = { showAutoDelete = true },
             onAllFiles = { openAllFilesAccess() },
         )
-      } else
+      } else if (tab == 2) {
+        AboutPage(Modifier.padding(inner), versionName, onChangelog = { showChangelog = true })
+      } else Column(Modifier.fillMaxSize().padding(inner)) {
+        // ---------- 顶栏下面一排常用按钮（DM 规矩）----------
+        if (!selecting) {
+            DmActionRow(buildList {
+                add(Triple("导入录音", null) { pickLauncher.launch(arrayOf("audio/*")) })
+                add(Triple("多选", null) {
+                    if (records.isEmpty()) Toast.makeText(ctx, "还没有通话记录", Toast.LENGTH_SHORT).show()
+                    else { selecting = true; selected = emptySet() }
+                })
+                add(Triple("立即识别", null) {
+                    Scanner.clearError(ctx); failedCount = 0
+                    if (!Engine.hasKey(ctx)) { showKeyDialog = true }
+                    else {
+                        Toast.makeText(ctx, if (Scanner.isOnline(ctx)) "正在检查新的通话录音…" else "现在没有网络，联网后会自动识别",
+                            Toast.LENGTH_SHORT).show()
+                        TranscribeWorker.runNow(ctx, replace = true)
+                    }
+                })
+            })
+        } else {
+            val all = selected.size == records.size && records.isNotEmpty()
+            DmActionRow(listOf(
+                Triple(if (all) "取消全选" else "全选", null) {
+                    selected = if (all) emptySet() else records.map { it.id }.toSet()
+                },
+                Triple("删除（${selected.size}）", Ui.Red) {
+                    if (selected.isNotEmpty()) confirmDeleteSelected = true
+                    else Toast.makeText(ctx, "先选要删除的记录", Toast.LENGTH_SHORT).show()
+                },
+                Triple("完成", Ui.Sub) { selecting = false; selected = emptySet() },
+            ))
+        }
         LazyColumn(
-            Modifier.fillMaxSize().padding(inner),
+            Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -430,41 +454,13 @@ private fun MainScreen(resumeTick: Int) {
                 }
             }
 
-            // ---------- 记录列表标题栏 ----------
+            // ---------- 记录列表标题 ----------
             item(key = "list-header") {
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp, start = 4.dp),
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp, start = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (!selecting) {
-                        Text("通话记录", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Ui.Ink)
-                        Text("${records.size}", fontSize = 12.sp, color = Ui.Sub,
-                            modifier = Modifier.padding(start = 6.dp)
-                                .background(Ui.Chip, CircleShape).padding(horizontal = 7.dp, vertical = 1.dp))
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { pickLauncher.launch(arrayOf("audio/*")) },
-                            contentPadding = PaddingValues(horizontal = 10.dp)) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(" 导入录音", fontSize = 14.sp)
-                        }
-                        if (records.isNotEmpty()) {
-                            TextButton(onClick = { selecting = true; selected = emptySet() },
-                                contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("选择", fontSize = 14.sp, color = Ui.Sub)
-                            }
-                        }
-                    } else {
-                        Text("已选 ${selected.size} 条", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                            color = Ui.Ink, modifier = Modifier.weight(1f))
-                        val all = selected.size == records.size && records.isNotEmpty()
-                        TextButton(onClick = {
-                            selected = if (all) emptySet() else records.map { it.id }.toSet()
-                        }) { Text(if (all) "取消全选" else "全选") }
-                        TextButton(enabled = selected.isNotEmpty(), onClick = { confirmDeleteSelected = true }) {
-                            Text("删除", color = if (selected.isNotEmpty()) Ui.Red else Ui.Faint)
-                        }
-                        TextButton(onClick = { selecting = false; selected = emptySet() }) {
-                            Text("完成", color = Ui.Sub)
-                        }
-                    }
+                    Text(if (selecting) "已选 ${selected.size} 条" else "通话记录", fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold, color = Ui.Sub)
+                    if (!selecting) Text("  ${records.size}", fontSize = 13.sp, color = Ui.Sub)
                 }
             }
 
@@ -529,20 +525,21 @@ private fun MainScreen(resumeTick: Int) {
                 }
             }
         }
+      }
     }
 
     // ---------- 对话框 ----------
     if (showChangelog) {
         AlertDialog(
             onDismissRequest = { showChangelog = false; Prefs.setSeenVersion(ctx, versionName) },
-            title = { Text("更新记录") },
+            title = { Text("版本更新内容") },
             text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(Changelog.entries) { (ver, notes) ->
-                        Text("v$ver" + if (ver == versionName) "（当前版本）" else "",
-                            fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
-                        notes.forEach { Text("• $it", fontSize = 13.sp, lineHeight = 19.sp) }
+                LazyColumn(Modifier.heightIn(max = 440.dp)) {
+                    items(Changelog.entries) { e ->
+                        Text("v${e.version}（${e.date}）" + if (e.version == versionName) " · 当前版本" else "",
+                            fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ui.Ink,
+                            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                        e.items.forEach { Text("• $it", fontSize = 13.sp, lineHeight = 19.sp, color = Ui.Ink) }
                     }
                 }
             },
@@ -553,13 +550,10 @@ private fun MainScreen(resumeTick: Int) {
             }
         )
     }
-    // ---- 自动更新：新版本在后台下载好后，弹出安装提示 ----
-    var updateDismissed by remember { mutableStateOf(false) }
-    (upd as? Updater.State.Ready)?.takeIf { it.auto && !updateDismissed }?.let { r ->
-        UpdateDialog(
-            current = versionName, info = r.info, downloading = null,
-            confirm = "立即安装", onConfirm = { Updater.install(ctx, r.file) },
-            onDismiss = { updateDismissed = true })
+    // ---- 更新（和 DM 一样）：有新版本就弹出不能关闭的更新窗口，必须更新 ----
+    if (upd is Updater.State.Available || upd is Updater.State.Downloading ||
+        upd is Updater.State.Ready || upd is Updater.State.DownloadFailed) {
+        DmUpdateDialog(upd, versionName)
     }
     if (showKeyDialog) {
         ApiKeyDialog(
@@ -740,50 +734,138 @@ private fun AutoDeleteDialog(
     )
 }
 
-/** 更新提示：版本对比 + 更新内容 + 下载进度 */
+/** 关于（和 DM 一样）：App 图标 + 名字 v版本号；检查更新；版本更新内容；项目主页 */
 @Composable
-private fun UpdateDialog(
-    current: String, info: Updater.Info, downloading: Int?,
-    confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Box(Modifier.size(48.dp).background(Ui.PrimarySoft, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, tint = Ui.Primary, modifier = Modifier.size(26.dp))
-            }
-        },
-        title = { Text("发现新版本", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Pill("v$current", Ui.Sub, Ui.Chip)
-                    Text("  →  ", color = Ui.Faint)
-                    Pill("v${info.versionName}", Ui.Primary, Ui.PrimarySoft)
+private fun AboutPage(modifier: Modifier, versionName: String, onChangelog: () -> Unit) {
+    val ctx = LocalContext.current
+    val upd by Updater.state.collectAsStateWithLifecycle()
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        DmSection(null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(60.dp)
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text("通话记录文案 v$versionName", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ui.Ink)
+                    Text("通话录音自动识别 + 翻译成中文", fontSize = 13.sp, color = Ui.Sub, modifier = Modifier.padding(top = 3.dp))
                 }
-                Text("更新内容", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Ui.Ink,
-                    modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
-                Column(Modifier.fillMaxWidth().background(Ui.Chip, RoundedCornerShape(12.dp)).padding(12.dp)) {
-                    info.notes.forEachIndexed { i, n ->
-                        Row(Modifier.padding(vertical = 3.dp)) {
-                            Text("${i + 1}.", fontSize = 13.sp, color = Ui.Primary, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.width(20.dp))
-                            Text(n, fontSize = 13.sp, lineHeight = 19.sp, color = Ui.Ink)
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = Ui.Line)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("检查更新", fontSize = 15.sp, color = Ui.Ink)
+                    Text(when (val u = upd) {
+                        Updater.State.Checking -> "正在检查…"
+                        is Updater.State.UpToDate -> "已是最新版本 v${u.versionName}"
+                        is Updater.State.Available -> "发现新版本 v${u.info.versionName}"
+                        is Updater.State.Downloading -> "正在下载 v${u.info.versionName}… ${u.percent}%"
+                        is Updater.State.Ready -> "v${u.info.versionName} 已下载，点「安装」"
+                        is Updater.State.Failed -> u.msg
+                        is Updater.State.DownloadFailed -> "下载失败：${u.msg}"
+                        else -> "打开软件时会自动检查，也可以点右边立即检查"
+                    }, fontSize = 12.sp, color = Ui.Sub, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                when (val u = upd) {
+                    is Updater.State.Ready -> DmButton("安装") { Updater.install(ctx, u.file) }
+                    is Updater.State.Available -> DmButton("立即更新") { Updater.download(ctx, u.info) }
+                    Updater.State.Checking, is Updater.State.Downloading -> DmButton("检查更新", enabled = false) {}
+                    else -> DmButton("检查更新") { Updater.check(ctx) }
+                }
+            }
+        }
+        DmSection("帮助") {
+            AboutRow("版本更新内容", "每个版本改了什么", onChangelog)
+            HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = Ui.Line)
+            AboutRow("项目主页", "github.com/serven918/call-recording-copy") {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.PAGE))) }
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = Ui.Line)
+            AboutRow("下载安装包", "GitHub 上的最新安装包（apk 文件夹）") {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK_PAGE))) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutRow(title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, color = Ui.Ink)
+            Text(sub, fontSize = 12.sp, color = Ui.Sub, modifier = Modifier.padding(top = 2.dp))
+        }
+        Text("›", fontSize = 18.sp, color = Ui.Sub)
+    }
+}
+
+/**
+ * 更新窗口（照 DM 的 UpdateGate）：不能关闭；列出比当前版本新的每个版本「vX（日期）」和更新内容；
+ * 「在 GitHub 查看」「立即更新」；下载时显示百分比、大小、速度，下载完自动打开安装界面。
+ */
+@Composable
+private fun DmUpdateDialog(st: Updater.State, current: String) {
+    val ctx = LocalContext.current
+    val info = when (st) {
+        is Updater.State.Available -> st.info
+        is Updater.State.Downloading -> st.info
+        is Updater.State.Ready -> st.info
+        is Updater.State.DownloadFailed -> st.info
+        else -> return
+    }
+    AlertDialog(
+        onDismissRequest = {},          // 不能关闭（必须更新）
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = false, dismissOnClickOutside = false),
+        shape = RoundedCornerShape(22.dp),
+        containerColor = Ui.Card,
+        title = {
+            Text(if (st is Updater.State.Downloading) "正在更新到 v${info.versionName}"
+                else "需要更新到新版本 v${info.versionName}", fontWeight = FontWeight.Bold, fontSize = 19.sp, color = Ui.Ink)
+        },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                when (st) {
+                    is Updater.State.Downloading -> {
+                        Text("正在下载 v${info.versionName} 安装包… ${st.percent}%（${fmtBytes(st.done)}" +
+                            (if (st.total > 0) " / ${fmtBytes(st.total)}" else "") +
+                            (if (st.speed > 0) "，${fmtBytes(st.speed)}/s" else "") + "）",
+                            fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Ink)
+                        LinearProgressIndicator(progress = { st.percent / 100f }, color = Ui.Primary, trackColor = Ui.Chip,
+                            drawStopIndicator = {},
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(CircleShape))
+                    }
+                    is Updater.State.Ready -> Text(
+                        "v${info.versionName} 下载完成。在接下来的安装界面里点「安装」或「更新」即可（第一次需要允许 通话记录文案 安装应用）。",
+                        fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Ink)
+                    is Updater.State.DownloadFailed -> Text(
+                        "下载失败：${st.msg}\n可以点「重试」，或点「在 GitHub 查看」手动下载安装。",
+                        fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Ink)
+                    else -> {
+                        Text("当前版本 v$current 已不是最新，请更新后继续使用。", fontSize = 14.sp,
+                            lineHeight = 20.sp, color = Ui.Ink)
+                        info.changelog.forEach { e ->
+                            Text("v${e.version}" + (if (e.date.isNotEmpty()) "（${e.date}）" else ""),
+                                fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Ui.Ink,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
+                            e.items.forEach { Text("• $it", fontSize = 13.5.sp, lineHeight = 20.sp, color = Ui.Ink) }
                         }
                     }
                 }
-                if (downloading != null) {
-                    Text("正在下载… $downloading%", fontSize = 13.sp, color = Ui.Sub, modifier = Modifier.padding(top = 12.dp))
-                    LinearProgressIndicator(progress = { downloading / 100f },
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(CircleShape))
-                }
-                Text("覆盖安装，通话记录和设置都会保留。第一次安装更新时，系统可能要求允许本 App「安装未知应用」，允许后回来再点一次安装。",
-                    fontSize = 12.sp, color = Ui.Sub, lineHeight = 17.sp, modifier = Modifier.padding(top = 12.dp))
             }
         },
-        confirmButton = { Button(onClick = onConfirm, enabled = downloading == null) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("稍后") } }
+        dismissButton = {
+            TextButton(onClick = {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK_PAGE))) }
+            }) { Text("在 GitHub 查看", color = Ui.Sub) }
+        },
+        confirmButton = {
+            when (st) {
+                is Updater.State.Downloading -> DmButton("正在下载…", enabled = false) {}
+                is Updater.State.Ready -> DmButton("安装") { Updater.install(ctx, st.file) }
+                is Updater.State.DownloadFailed -> DmButton("重试") { Updater.download(ctx, info) }
+                else -> DmButton("立即更新") { Updater.download(ctx, info) }
+            }
+        }
     )
 }
 
@@ -923,71 +1005,35 @@ private fun SettingsPage(
 ) {
     val ctx = LocalContext.current
     val sf = Engine.provider(ctx) == Engine.SILICON
-    var showUpdate by remember { mutableStateOf(false) }
-    val updState by Updater.state.collectAsStateWithLifecycle()
-    // 检查到新版本时自动弹出更新内容
-    LaunchedEffect(updState) { if (updState is Updater.State.Available) showUpdate = true }
-    if (showUpdate) {
-        val info = when (val u = updState) {
-            is Updater.State.Available -> u.info
-            is Updater.State.Downloading -> u.info
-            is Updater.State.Ready -> u.info
-            else -> null
-        }
-        if (info == null) showUpdate = false else UpdateDialog(
-            current = versionName, info = info,
-            downloading = (updState as? Updater.State.Downloading)?.percent,
-            confirm = when (updState) {
-                is Updater.State.Downloading -> "下载中…"
-                is Updater.State.Ready -> "立即安装"
-                else -> "下载并安装"
-            },
-            onConfirm = {
-                when (val u = updState) {
-                    is Updater.State.Downloading -> {}
-                    is Updater.State.Ready -> Updater.install(ctx, u.file)
-                    else -> Updater.download(ctx, info)
-                }
-            },
-            onDismiss = { showUpdate = false })
-    }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
 
-                    // ---- 外观：深色模式 + 动态取色 ----
-                    SettingsGroup("外观") {
-                        val themeMode by ThemePrefs.mode.collectAsStateWithLifecycle()
-                        val dynamicOn by ThemePrefs.dynamic.collectAsStateWithLifecycle()
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconTile(Icons.Filled.Star, Color(0xFF6D28D9))
-                                Column(Modifier.padding(start = 12.dp)) {
-                                    Text("深色模式", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink)
-                                    Text("跟随系统时，手机切换深色 / 浅色，App 也跟着变", fontSize = 12.sp, color = Ui.Sub)
+                    // ---- 风格（和 DM 一样）：白色 / 黑色 / 护眼绿，点色块马上换 ----
+                    SettingsGroup("风格") {
+                        val cur by ThemePrefs.style.collectAsStateWithLifecycle()
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                Triple(ThemePrefs.WHITE, "白色", listOf(Color(0xFFFFFFFF), Color(0xFFE9EDF3))),
+                                Triple(ThemePrefs.BLACK, "黑色", listOf(Color(0xFF2A2E34), Color(0xFF0F1114))),
+                                Triple(ThemePrefs.GREEN, "护眼绿", listOf(Color(0xFF4ADE80), Color(0xFF16A34A))),
+                            ).forEach { (key, label, colors) ->
+                                val on = cur == key
+                                Column(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                        .then(if (on) Modifier.background(Color(0x0F000000)).border(2.dp, Ui.Primary, RoundedCornerShape(14.dp)) else Modifier)
+                                        .clickable { if (!on) ThemePrefs.setStyle(ctx, key) }
+                                        .padding(top = 12.dp, bottom = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(18.dp))
+                                        .background(androidx.compose.ui.graphics.Brush.linearGradient(colors))
+                                        .border(1.dp, Color(0x33000000), RoundedCornerShape(18.dp)))
+                                    Text((if (on) "✓ " else "") + label, fontSize = 13.sp,
+                                        color = if (on) Ui.Primary else Ui.Ink,
+                                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.padding(top = 7.dp))
                                 }
                             }
-                            val opts = listOf(ThemePrefs.SYSTEM to "跟随系统", ThemePrefs.LIGHT to "浅色", ThemePrefs.DARK to "深色")
-                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                                opts.forEachIndexed { idx, (m, label) ->
-                                    SegmentedButton(selected = themeMode == m, onClick = { ThemePrefs.setMode(ctx, m) },
-                                        shape = SegmentedButtonDefaults.itemShape(idx, opts.size)) { Text(label, fontSize = 13.sp) }
-                                }
-                            }
-                        }
-                        SettingsDivider()
-                        Row(Modifier.fillMaxWidth()
-                            .clickable(enabled = ThemePrefs.dynamicSupported) { ThemePrefs.setDynamic(ctx, !dynamicOn) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            IconTile(Icons.Filled.Face, Color(0xFFC2410C))
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text("动态取色", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink)
-                                Text(if (ThemePrefs.dynamicSupported) "界面颜色跟随手机壁纸（Material You）"
-                                    else "需要安卓 12 及以上", fontSize = 12.sp, color = Ui.Sub)
-                            }
-                            Switch(checked = dynamicOn && ThemePrefs.dynamicSupported,
-                                enabled = ThemePrefs.dynamicSupported,
-                                onCheckedChange = { ThemePrefs.setDynamic(ctx, it) })
                         }
                     }
 
@@ -1062,82 +1108,15 @@ private fun SettingsPage(
                             status = null, action = "去设置", onClick = onBackground)
                     }
 
-                    SettingsGroup("关于") {
-                        SettingsRow(
-                            icon = Icons.Filled.Info, tint = Ui.Sub,
-                            title = "当前版本",
-                            subtitle = "v$versionName",
-                            status = null, action = null, onClick = null)
-                        SettingsDivider()
-                        SettingsDivider()
-                        val upd by Updater.state.collectAsStateWithLifecycle()
-                        SettingsRow(
-                            icon = Icons.Filled.Refresh, tint = Ui.Primary,
-                            title = "检查更新",
-                            subtitle = when (val u = upd) {
-                                Updater.State.Idle -> "点击检查是否有新版本"
-                                Updater.State.Checking -> "正在检查…"
-                                is Updater.State.UpToDate -> "已是最新版本（v${u.versionName}）"
-                                is Updater.State.Available -> "发现新版本 v${u.info.versionName}，点击查看"
-                                is Updater.State.Downloading -> "正在下载 v${u.info.versionName}… ${u.percent}%"
-                                is Updater.State.Ready -> "v${u.info.versionName} 已下载，点击安装"
-                                is Updater.State.Failed -> u.msg
-                            },
-                            status = when (upd) {
-                                is Updater.State.UpToDate -> true
-                                is Updater.State.Available, is Updater.State.Failed -> false
-                                else -> null
-                            },
-                            action = when (upd) {
-                                is Updater.State.Available -> "更新"
-                                is Updater.State.Ready -> "安装"
-                                Updater.State.Checking, is Updater.State.Downloading -> null
-                                else -> "检查"
-                            },
-                            onClick = {
-                                when (val u = upd) {
-                                    is Updater.State.Available -> showUpdate = true
-                                    is Updater.State.Ready -> Updater.install(ctx, u.file)
-                                    Updater.State.Checking, is Updater.State.Downloading -> {}
-                                    else -> Updater.check(ctx)
-                                }
-                            })
-                        if (upd is Updater.State.Downloading) {
-                            LinearProgressIndicator(
-                                progress = { (upd as Updater.State.Downloading).percent / 100f },
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-                        }
-                        SettingsDivider()
-                        SettingsRow(
-                            icon = Icons.Filled.List, tint = Color(0xFFC2410C),
-                            title = "更新记录",
-                            subtitle = "每个版本更新了哪些功能",
-                            status = null, action = "查看", onClick = onChangelog)
-                        SettingsDivider()
-                        SettingsRow(
-                            icon = Icons.Filled.Home, tint = Ui.Ink,
-                            title = "项目主页",
-                            subtitle = "github.com/serven918/call-recording-copy",
-                            status = null, action = "打开", onClick = {
-                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.PAGE))) }
-                            })
-                    }
                     Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Text(title, fontSize = 13.sp, color = Ui.Sub, fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(start = 6.dp, top = 20.dp, bottom = 8.dp))
-    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Ui.Card),
-        modifier = Modifier.fillMaxWidth()) {
-        Column(content = content)
-    }
-}
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) = DmSection(title, content)
 
 @Composable
-private fun SettingsDivider() = HorizontalDivider(Modifier.padding(start = 60.dp), color = Ui.Line)
+private fun SettingsDivider() = HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = Ui.Line)
 
 /** 设置行：标题 + 说明；右侧是状态（✓ / !）和操作按钮 */
 @Composable
@@ -1148,12 +1127,11 @@ private fun SettingsRow(
     Row(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 6.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconTile(icon, tint)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink)
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, color = Ui.Ink)
             Text(subtitle, fontSize = 12.sp, color = if (status == false) Ui.Red else Ui.Sub,
                 lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
         }
@@ -1165,9 +1143,7 @@ private fun SettingsRow(
             null -> {}
         }
         if (action != null && onClick != null) {
-            Text(action, color = Ui.Primary, fontSize = 14.sp, modifier = Modifier.padding(start = 10.dp))
-            Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = Ui.Faint,
-                modifier = Modifier.size(18.dp))
+            Text("$action  ›", color = Ui.Sub, fontSize = 14.sp, modifier = Modifier.padding(start = 10.dp))
         }
     }
 }
