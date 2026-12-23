@@ -1,13 +1,19 @@
 {
-  "versionCode": 31,
-  "versionName": "4.0",
+  "versionCode": 32,
+  "versionName": "4.1",
   "date": "2026-12-23",
-  "apk": "apk/CallTranscript-v4.0.apk",
+  "apk": "apk/CallTranscript-v4.1.apk",
   "notes": [
-    "换新图标：和 DM download 一样的蓝紫六片旋涡，中间蓝色圆里是电话 + 三行文字（通话变文字）",
-    "桌面图标、顶栏、关于、我的软件、通知里的图标都换成新的"
+    "桌面图标改成和 DM download、DM browser、DM player 一样大"
   ],
   "changelog": [
+    {
+      "version": "4.1",
+      "date": "2026-12-23",
+      "items": [
+        "桌面图标改成和 DM download、DM browser、DM player 一样大"
+      ]
+    },
     {
       "version": "4.0",
       "date": "2026-12-23",

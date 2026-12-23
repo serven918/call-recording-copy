@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 图标（用户 12-23 选的）：DM download 那种蓝紫六片旋涡，中间蓝色圆里是电话 + 三行文字；图源 icon-src.svg -->
+<!-- 图标（用户 12-23 选的）：DM download 那种蓝紫六片旋涡，中间蓝色圆里是电话 + 三行文字；图源 icon-src.svg；前景占 50%，和 DM 其他软件一样大 -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@android:color/white" />
     <foreground android:drawable="@drawable/ic_launcher_fg" />
+    <monochrome android:drawable="@drawable/ic_launcher_fg" />
 </adaptive-icon>
