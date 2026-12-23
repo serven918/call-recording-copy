@@ -5,7 +5,7 @@
 
 
 ## 下载安装
-最新版 APK：[apk/CallTranscript-v4.2.apk](apk/CallTranscript-v4.2.apk)（点进去后点右边的「Download raw file / 下载」按钮）。
+最新版 APK：[apk/CallTranscript-v4.3.apk](apk/CallTranscript-v4.3.apk)（点进去后点右边的「Download raw file / 下载」按钮）。
 传到手机上安装即可；可以直接覆盖安装旧版本，记录会保留。
 装好后，有新版本时 App 会自动下载，下载好后提示安装；也可以在「设置 → 关于 → 检查更新」手动检查。
 
@@ -58,6 +58,7 @@ App 会识别手机品牌，在「设置」里给出该品牌开启自动通话�
 想让 GitHub 自动编译出能覆盖安装的 APK，可以把签名文件存成仓库的 Secret 再在工作流里还原。
 
 ## 版本记录（App 里点版本号也能看到）
+- v4.3：图标换成 DM 旋涡（蓝紫青）+ 电话文字
 - v4.2：图标换成 DM文件管理器里的那个（蓝色底 + 电话听筒 + 文字横线）
 - v4.1：桌面图标和 DM 其他软件一样大
 - v4.0：换新图标（DM download 同款旋涡 + 电话文字），图源 icon-src.svg

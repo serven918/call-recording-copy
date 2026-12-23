@@ -1,12 +1,19 @@
 {
-  "versionCode": 33,
-  "versionName": "4.2",
+  "versionCode": 34,
+  "versionName": "4.3",
   "date": "2026-12-23",
-  "apk": "apk/CallTranscript-v4.2.apk",
+  "apk": "apk/CallTranscript-v4.3.apk",
   "notes": [
-    "图标换成 DM文件管理器「我的软件」里的那个：蓝色底 + 电话听筒 + 文字横线（桌面、顶栏、关于、我的软件、通知都一样）"
+    "图标换成你选的：DM 旋涡（蓝、紫、青色）+ 中间蓝色圆里电话和三行文字，和 DM 其他软件一样大"
   ],
   "changelog": [
+    {
+      "version": "4.3",
+      "date": "2026-12-23",
+      "items": [
+        "图标换成你选的：DM 旋涡（蓝、紫、青色）+ 中间蓝色圆里电话和三行文字，和 DM 其他软件一样大"
+      ]
+    },
     {
       "version": "4.2",
       "date": "2026-12-23",
