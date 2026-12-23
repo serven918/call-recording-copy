@@ -5,6 +5,9 @@ object Changelog {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val entries: List<Entry> = listOf(
+        Entry("3.8", "2026-12-23", listOf(
+            "我的软件：正在用的 DM通话记录文案放最上面，DM文件管理器放最下面",
+        )),
         Entry("3.7", "2026-12-23", listOf(
             "界面美化：通话记录卡片加细边框，展开的那条用主色描边，更好分清",
             "「通话记录」标题和「全部 / ★ 收藏」筛选合成一行，少占一行",

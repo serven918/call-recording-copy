@@ -5,7 +5,7 @@
 
 
 ## 下载安装
-最新版 APK：[apk/CallTranscript-v3.7.apk](apk/CallTranscript-v3.7.apk)（点进去后点右边的「Download raw file / 下载」按钮）。
+最新版 APK：[apk/CallTranscript-v3.8.apk](apk/CallTranscript-v3.8.apk)（点进去后点右边的「Download raw file / 下载」按钮）。
 传到手机上安装即可；可以直接覆盖安装旧版本，记录会保留。
 装好后，有新版本时 App 会自动下载，下载好后提示安装；也可以在「设置 → 关于 → 检查更新」手动检查。
 
@@ -58,6 +58,7 @@ App 会识别手机品牌，在「设置」里给出该品牌开启自动通话�
 想让 GitHub 自动编译出能覆盖安装的 APK，可以把签名文件存成仓库的 Secret 再在工作流里还原。
 
 ## 版本记录（App 里点版本号也能看到）
+- v3.8：我的软件排序（正在用的最上面，DM文件管理器最下面）
 - v3.7：界面美化（卡片边框、筛选合并、AI 摘要标签、我的软件排版）
 - v3.6：打开软件自动更新（自动下载、下载完自动打开安装界面）
 - v3.5：我的软件改从 DM 公开下载页（dm-release）下载

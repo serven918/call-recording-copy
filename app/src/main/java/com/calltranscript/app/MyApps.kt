@@ -39,14 +39,15 @@ object MyApps {
     data class App(val icon: Int, val name: String, val device: String, val desc: String, val prefix: String?, val ext: String,
                    val repo: String = DM_REPO)
 
+    /** 顺序（用户 12-23 要求）：正在用的放最上面，DM通话记录文案、DM文件管理器放最下面 */
     val apps = listOf(
         App(R.mipmap.ic_launcher, "DM通话记录文案", "手机", "通话录音自动识别成文字，其他语言翻译成中文，中文翻译成韩文", null, "apk"),
-        App(R.drawable.dmfm_fg, "DM文件管理器", "手机", "文件管理、压缩包、清理、电脑连接：用电脑浏览器管理手机文件", "DM-files-", "apk", FM_REPO),
         App(R.drawable.dm_download, "DM download", "手机", "单独的下载器：多线程下载、断点续传、静音模式、m3u8", "DM-download-", "apk"),
         App(R.drawable.dm_browser, "DM browser", "手机", "单独的浏览器：网页视频检测、一键下载、广告拦截、整页翻译", "DM-browser-", "apk"),
         App(R.drawable.dm_player, "DM player", "手机", "单独的播放器：连续剧自动归组、看过记录、隐藏视频、快传", "DM-player-", "apk"),
         App(R.drawable.dm_pc_dm, "DM download", "电脑", "多线程下载：网页视频一键下载、断点续传、m3u8、浏览器扩展", "DM-Setup-", "exe"),
         App(R.drawable.dm_pc_player, "DM player", "电脑", "视频播放器 + 浏览器：常见格式都能放，网页视频直接播放", "DM-player-Setup-", "exe"),
+        App(R.drawable.dmfm_fg, "DM文件管理器", "手机", "文件管理、压缩包、清理、电脑连接：用电脑浏览器管理手机文件", "DM-files-", "apk", FM_REPO),
     )
 
     private const val DM_REPO = "serven918/dm-release"   // DM 的公开下载仓库（download-manager 是私有的）
