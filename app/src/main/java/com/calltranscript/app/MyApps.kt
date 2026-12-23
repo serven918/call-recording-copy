@@ -120,20 +120,21 @@ fun MyAppsDialog(onDismiss: () -> Unit) {
                             else -> Image(painterResource(app.icon), null, Modifier.size(44.dp))
                         }
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                androidx.compose.material3.Text(app.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Ink,
-                                    maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false))
-                                Text(if (me) "正在用" else app.device, fontSize = 11.sp, maxLines = 1, softWrap = false,
-                                    color = if (me) Color.White else Ui.Sub,
-                                    modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(20.dp))
-                                        .background(if (me) green else Ui.Line).padding(horizontal = 7.dp, vertical = 1.dp))
-                            }
+                            androidx.compose.material3.Text(app.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Ink,
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(app.desc, fontSize = 12.sp, color = Ui.Sub, lineHeight = 16.sp, modifier = Modifier.padding(top = 3.dp))
                         }
-                        Text(if (me) "更新" else "下载", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ui.Primary,
-                            maxLines = 1, softWrap = false,
-                            modifier = Modifier.padding(start = 6.dp).border(1.dp, Ui.Primary, RoundedCornerShape(16.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp))
+                        // 右边：手机 / 电脑（或「正在用」）+ 下载按钮
+                        Column(Modifier.padding(start = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (me) "正在用" else app.device, fontSize = 10.sp, maxLines = 1, softWrap = false,
+                                color = if (me) Color.White else Ui.Sub,
+                                modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                                    .background(if (me) green else Ui.Line).padding(horizontal = 7.dp, vertical = 1.dp))
+                            Text(if (me) "更新" else "下载", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ui.Primary,
+                                maxLines = 1, softWrap = false,
+                                modifier = Modifier.padding(top = 6.dp).border(1.dp, Ui.Primary, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp))
+                        }
                     }
                 }
             }

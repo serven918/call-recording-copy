@@ -483,13 +483,16 @@ private fun MainScreen(resumeTick: Int) {
                 }
             }
 
-            // ---------- 记录列表标题 ----------
+            // ---------- 记录列表标题 + 筛选（全部 / 收藏）----------
             item(key = "list-header") {
-                Row(Modifier.fillMaxWidth().padding(top = 10.dp, start = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (selecting) "已选 ${selected.size} 条" else "通话记录", fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold, color = Ui.Sub)
-                    if (!selecting) Text("  ${records.size}", fontSize = 13.sp, color = Ui.Sub)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (selecting) "已选 ${selected.size} 条" else "通话记录", fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold, color = Ui.Ink, modifier = Modifier.weight(1f))
+                    if (!selecting && records.isNotEmpty()) {
+                        DmChip("全部 ${records.size}", !onlyStar && contactFilter == null) { onlyStar = false; contactFilter = null }
+                        DmChip("★ 收藏 ${records.count { it.starred }}", onlyStar) { onlyStar = !onlyStar }
+                    }
                 }
             }
 
@@ -503,17 +506,16 @@ private fun MainScreen(resumeTick: Int) {
                     colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Ui.Card, unfocusedContainerColor = Ui.Card),
                     modifier = Modifier.fillMaxWidth())
             }
-            if (records.isNotEmpty()) item(key = "filters") {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(selected = !onlyStar && contactFilter == null, onClick = { onlyStar = false; contactFilter = null },
-                        label = { Text("全部 ${records.size}") })
-                    FilterChip(selected = onlyStar, onClick = { onlyStar = !onlyStar },
-                        label = { Text("★ 收藏 ${records.count { it.starred }}") })
-                    contactFilter?.let { c ->
-                        FilterChip(selected = true, onClick = { contactFilter = null },
-                            label = { Text("只看：") ; androidx.compose.material3.Text(c) },
-                            trailingIcon = { Icon(Icons.Filled.Close, "取消", Modifier.size(16.dp)) })
+            contactFilter?.let { c ->
+                item(key = "contact-filter") {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ui.PrimarySoft)
+                        .clickable { contactFilter = null }.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(c, 26.dp)
+                        Text("只看：", fontSize = 13.sp, color = Ui.Primary, modifier = Modifier.padding(start = 8.dp))
+                        androidx.compose.material3.Text(c, fontSize = 13.sp, color = Ui.Primary, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f))
+                        Icon(Icons.Filled.Close, "取消", tint = Ui.Primary, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -1372,6 +1374,9 @@ private fun RecordCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (selecting && checked) Ui.PrimarySoft else Ui.Card),
+        elevation = CardDefaults.cardElevation(0.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp,
+            if ((selecting && checked) || (expanded && !selecting)) Ui.Primary.copy(alpha = 0.45f) else Ui.Line),
         modifier = Modifier.fillMaxWidth().clickable { if (selecting) onToggle() else expanded = !expanded }
     ) {
         Column(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)) {
@@ -1412,6 +1417,9 @@ private fun RecordCard(
                 // ---- 收起：搜索时显示搜到的那一句，否则显示摘要或第一句 ----
                 val hit = if (highlight.isNotBlank()) r.segments.firstOrNull {
                     it.text.contains(highlight, true) || it.trans.orEmpty().contains(highlight, true) } else null
+                if (hit == null && r.summary != null) Text("AI 摘要", fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    color = Ui.Primary, modifier = Modifier.padding(start = 52.dp, top = 7.dp)
+                        .background(Ui.PrimarySoft, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
                 if (hit == null && r.segments.isEmpty()) Text("没有识别到内容", fontSize = 14.sp, color = Ui.Sub,
                     modifier = Modifier.padding(start = 52.dp, top = 6.dp))
                 else androidx.compose.material3.Text(hit?.mainLine(r.translated) ?: r.summary ?: r.segments.firstOrNull()?.mainLine(r.translated) ?: "",
@@ -1820,4 +1828,16 @@ private fun EditSegmentDialog(r: CallRecord, i: Int, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = Ui.Sub) } },
     )
+}
+
+
+/** 筛选小按钮（DM 风格）：选中是主色浅底 + 主色字 */
+@Composable
+private fun DmChip(text: String, on: Boolean, onClick: () -> Unit) {
+    Text(text, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+        color = if (on) Ui.Primary else Ui.Sub, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(14.dp))
+            .background(if (on) Ui.PrimarySoft else Ui.Card)
+            .border(1.dp, if (on) Ui.Primary.copy(alpha = 0.35f) else Ui.Line, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 5.dp))
 }
