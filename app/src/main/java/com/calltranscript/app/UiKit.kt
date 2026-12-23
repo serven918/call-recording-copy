@@ -152,10 +152,10 @@ object Ui {
 /** App 图标（顶栏 / 关于页用）：蓝底 + 电话和文字横线 */
 @Composable
 fun AppIcon(size: Dp) {
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.26f)).background(Color(0xFF1F6FEB)),
-        contentAlignment = Alignment.Center) {
+    // App 图标（蓝紫旋涡 + 电话文字，圆形）；放在渐变顶栏上时垫一个白圆，看得清
+    Box(Modifier.size(size).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
         androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_foreground),
+            androidx.compose.ui.res.painterResource(R.drawable.app_logo),
             contentDescription = null, modifier = Modifier.fillMaxSize())
     }
 }

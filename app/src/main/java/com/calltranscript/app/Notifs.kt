@@ -14,7 +14,7 @@ object Notifs {
     private var largeIcon: Bitmap? = null
 
     private fun appIcon(ctx: Context): Bitmap? = largeIcon ?: runCatching {
-        ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher)?.toBitmap(128, 128)
+        ContextCompat.getDrawable(ctx, R.drawable.app_logo)?.toBitmap(128, 128)
     }.getOrNull().also { largeIcon = it }
 
     fun builder(ctx: Context, channel: String): NotificationCompat.Builder {

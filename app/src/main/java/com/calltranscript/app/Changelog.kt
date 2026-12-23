@@ -5,6 +5,10 @@ object Changelog {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val entries: List<Entry> = listOf(
+        Entry("4.0", "2026-12-23", listOf(
+            "换新图标：和 DM download 一样的蓝紫六片旋涡，中间蓝色圆里是电话 + 三行文字（通话变文字）",
+            "桌面图标、顶栏、关于、我的软件、通知里的图标都换成新的",
+        )),
         Entry("3.9", "2026-12-23", listOf(
             "设置里加「通知」：可以「关闭所有通知」，也可以单独关识别完成、新版本下载好了、正在识别、后台运行这四种",
             "正在识别、后台运行这两条安卓规定必须有，关掉后改成安静通知（不响、不震动、状态栏没图标）；点「在系统里完全隐藏」可以彻底看不到，软件照样在后台自动识别",
