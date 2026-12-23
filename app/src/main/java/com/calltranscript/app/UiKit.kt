@@ -152,8 +152,8 @@ object Ui {
 /** App 图标（顶栏 / 关于页用）：蓝底 + 电话和文字横线 */
 @Composable
 fun AppIcon(size: Dp) {
-    // App 图标（蓝紫旋涡 + 电话文字，圆形）；放在渐变顶栏上时垫一个白圆，看得清
-    Box(Modifier.size(size).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+    // App 图标：蓝色圆角方块 + 电话听筒 + 文字横线（和桌面图标一样）
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.22f)), contentAlignment = Alignment.Center) {
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(R.drawable.app_logo),
             contentDescription = null, modifier = Modifier.fillMaxSize())

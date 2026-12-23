@@ -1,12 +1,19 @@
 {
-  "versionCode": 32,
-  "versionName": "4.1",
+  "versionCode": 33,
+  "versionName": "4.2",
   "date": "2026-12-23",
-  "apk": "apk/CallTranscript-v4.1.apk",
+  "apk": "apk/CallTranscript-v4.2.apk",
   "notes": [
-    "桌面图标改成和 DM download、DM browser、DM player 一样大"
+    "图标换成 DM文件管理器「我的软件」里的那个：蓝色底 + 电话听筒 + 文字横线（桌面、顶栏、关于、我的软件、通知都一样）"
   ],
   "changelog": [
+    {
+      "version": "4.2",
+      "date": "2026-12-23",
+      "items": [
+        "图标换成 DM文件管理器「我的软件」里的那个：蓝色底 + 电话听筒 + 文字横线（桌面、顶栏、关于、我的软件、通知都一样）"
+      ]
+    },
     {
       "version": "4.1",
       "date": "2026-12-23",
