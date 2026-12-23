@@ -230,6 +230,7 @@ object Updater {
 
     /** 新版本下载好了：发通知，点通知打开 App 安装 */
     private fun notifyReady(ctx: Context, info: Info) {
+        if (!Notifs.on(ctx, Notifs.UPDATE)) return
         val n = Notifs.builder(ctx, App.CHANNEL_DONE)
             .setContentTitle("新版本 v${info.versionName} 已下载好")
             .setContentText("点这里打开 App 安装更新")

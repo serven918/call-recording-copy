@@ -20,6 +20,11 @@ class App : Application() {
             NotificationChannel(CHANNEL_DONE, "转写完成", NotificationManager.IMPORTANCE_DEFAULT)
         )
         nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_SILENT, "安静通知（已关闭的通知）", NotificationManager.IMPORTANCE_MIN).apply {
+                setShowBadge(false); setSound(null, null); enableVibration(false)
+            }
+        )
+        nm.createNotificationChannel(
             NotificationChannel(CHANNEL_SERVICE, "后台运行", NotificationManager.IMPORTANCE_MIN).apply {
                 setShowBadge(false)
             }
@@ -31,6 +36,7 @@ class App : Application() {
         const val CHANNEL_WORK = "work"
         const val CHANNEL_DONE = "done"
         const val CHANNEL_SERVICE = "service"
+        const val CHANNEL_SILENT = "silent"
     }
 }
 

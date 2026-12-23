@@ -29,4 +29,25 @@ object Notifs {
             .setColor(COLOR)
             .setContentIntent(open)
     }
+
+    /** 通知开关（设置 →「通知」）：默认都打开 */
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    const val DONE = "notif_done"         // 识别完成
+    const val UPDATE = "notif_update"     // 新版本下载好了
+    const val PROGRESS = "notif_progress" // 正在识别
+    const val RESIDENT = "notif_resident" // 后台运行常驻
+    fun on(ctx: Context, key: String) = sp(ctx).getBoolean(key, true)
+    fun set(ctx: Context, key: String, v: Boolean) {
+        sp(ctx).edit().putBoolean(key, v).apply()
+        AppLog.w("通知设置：$key = $v")
+        if (key == RESIDENT) runCatching { CallMonitorService.sync(ctx) }   // 换通知样式
+    }
+    fun allOff(ctx: Context) = listOf(DONE, UPDATE, PROGRESS, RESIDENT).none { on(ctx, it) }
+
+    /**
+     * 识别中、后台运行这两条通知，安卓规定必须有（不然后台会被系统停掉）。
+     * 关掉时改用「安静通知」频道：不响、不震动、状态栏不显示图标，只在通知栏最下面收起显示；
+     * 要完全看不到，可以在系统设置里把「安静通知」关掉，软件照样在后台运行。
+     */
+    fun channelFor(ctx: Context, key: String, normal: String) = if (on(ctx, key)) normal else App.CHANNEL_SILENT
 }

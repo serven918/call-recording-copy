@@ -290,6 +290,7 @@ object Scanner {
     } catch (_: Exception) { 0L }
 
     private fun notifyDone(ctx: Context, title: String, count: Int) {
+        if (!Notifs.on(ctx, Notifs.DONE)) return
         val n = Notifs.builder(ctx, App.CHANNEL_DONE)
             .setContentTitle("通话已识别完成")
             .setContentText(if (count > 0) "$title · 共 $count 句" else "$title · 没有识别到内容")

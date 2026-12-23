@@ -5,6 +5,10 @@ object Changelog {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val entries: List<Entry> = listOf(
+        Entry("3.9", "2026-12-23", listOf(
+            "设置里加「通知」：可以「关闭所有通知」，也可以单独关识别完成、新版本下载好了、正在识别、后台运行这四种",
+            "正在识别、后台运行这两条安卓规定必须有，关掉后改成安静通知（不响、不震动、状态栏没图标）；点「在系统里完全隐藏」可以彻底看不到，软件照样在后台自动识别",
+        )),
         Entry("3.8", "2026-12-23", listOf(
             "我的软件：正在用的 DM通话记录文案放最上面，DM文件管理器放最下面",
         )),

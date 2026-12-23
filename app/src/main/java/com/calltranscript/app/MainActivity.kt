@@ -1268,6 +1268,51 @@ private fun SettingsPage(
                             status = null, action = "恢复", onClick = { openLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*")) })
                     }
 
+                    // ---- 通知：可以全部关掉，也可以只关某一种（用户 12-23 要求）----
+                    SettingsGroup("通知") {
+                        var tick by remember { mutableIntStateOf(0) }
+                        val allOff = remember(tick) { Notifs.allOff(ctx) }
+                        @Composable fun sw(title: String, sub: String, on: Boolean, f: (Boolean) -> Unit) {
+                            Row(Modifier.fillMaxWidth().clickable { f(!on); tick++ }.padding(horizontal = 6.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(title, fontSize = 15.sp, color = Ui.Ink)
+                                    Text(sub, fontSize = 12.sp, color = Ui.Sub, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
+                                }
+                                Switch(checked = on, onCheckedChange = { f(it); tick++ },
+                                    colors = SwitchDefaults.colors(checkedTrackColor = Ui.Primary))
+                            }
+                        }
+                        sw("关闭所有通知", if (allOff) "已关闭：不响、不震动，状态栏不显示图标" else "打开后下面四种通知都关掉", allOff) { off ->
+                            listOf(Notifs.DONE, Notifs.UPDATE, Notifs.PROGRESS, Notifs.RESIDENT).forEach { Notifs.set(ctx, it, !off) }
+                        }
+                        SettingsDivider()
+                        val done = remember(tick) { Notifs.on(ctx, Notifs.DONE) }
+                        val upd = remember(tick) { Notifs.on(ctx, Notifs.UPDATE) }
+                        val prog = remember(tick) { Notifs.on(ctx, Notifs.PROGRESS) }
+                        val res = remember(tick) { Notifs.on(ctx, Notifs.RESIDENT) }
+                        sw("识别完成", "每通电话识别好了提醒一次", done) { Notifs.set(ctx, Notifs.DONE, it) }
+                        sw("新版本下载好了", "后台下载好新版本时提醒（打开软件照样会自动更新）", upd) { Notifs.set(ctx, Notifs.UPDATE, it) }
+                        sw("正在识别", "识别时通知栏显示进度", prog) { Notifs.set(ctx, Notifs.PROGRESS, it) }
+                        sw("后台运行", "通知栏常驻「正在后台运行」", res) { Notifs.set(ctx, Notifs.RESIDENT, it) }
+                        if (!prog || !res) {
+                            Text("安卓规定后台运行、识别时必须有一条通知，关闭后改成安静通知：不响、不震动、状态栏没有图标，只在通知栏最下面。" +
+                                "要完全看不到，点下面在系统里关掉「安静通知」，软件照样在后台自动识别。",
+                                fontSize = 12.sp, color = Ui.Sub, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                            Text("在系统里完全隐藏  ›", fontSize = 14.sp, color = Ui.Primary, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp).clip(RoundedCornerShape(8.dp)).clickable {
+                                    runCatching {
+                                        ctx.startActivity(Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, App.CHANNEL_SILENT))
+                                    }.onFailure {
+                                        runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }
+                                    }
+                                }.padding(4.dp))
+                        }
+                    }
+
                     SettingsGroup("后台运行") {
                         SettingsRow(
                             icon = Icons.Filled.Notifications, tint = Ui.Green,

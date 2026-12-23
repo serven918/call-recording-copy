@@ -36,7 +36,7 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun getForegroundInfo() = foregroundInfo()
 
     private fun foregroundInfo(): ForegroundInfo {
-        val n = Notifs.builder(applicationContext, App.CHANNEL_WORK)
+        val n = Notifs.builder(applicationContext, Notifs.channelFor(applicationContext, Notifs.PROGRESS, App.CHANNEL_WORK))
             .setContentTitle("DM通话记录文案")
             .setContentText("通话结束，正在自动识别通话录音…")
             .setOngoing(true)
