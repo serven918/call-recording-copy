@@ -156,6 +156,8 @@ private fun MainScreen(resumeTick: Int) {
     var showHelp by remember { mutableStateOf(false) }
     var showKeyDialog by remember { mutableStateOf(false) }
     // 更新后第一次打开，自动显示这次更新的内容
+    var showMyApps by remember { mutableStateOf(false) }
+    if (showMyApps) MyAppsDialog { showMyApps = false }
     var showChangelog by remember { mutableStateOf(Prefs.seenVersion(ctx) != versionName) }
 
     // 选择性删除
@@ -291,7 +293,10 @@ private fun MainScreen(resumeTick: Int) {
                 1 -> DmTopBar("设置", onBack = { tab = 0 })
                 2 -> DmTopBar("关于", onBack = { tab = 0 })
                 else -> DmTopBar("通话记录文案", version = versionName, onTitleClick = { showChangelog = true }) {
-                    // 右边一排图标：关于、设置（DM：不要三个点菜单）
+                    // 右边一排图标：我的软件、关于、设置（DM：不要三个点菜单）
+                    IconButton(onClick = { showMyApps = true }) {
+                        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_apps), contentDescription = "我的软件")
+                    }
                     IconButton(onClick = { tab = 2 }) {
                         BadgedBox(badge = {
                             if (upd is Updater.State.Available || upd is Updater.State.Ready) Badge(containerColor = Ui.Red)
@@ -739,12 +744,29 @@ private fun AutoDeleteDialog(
 private fun AboutPage(modifier: Modifier, versionName: String, onChangelog: () -> Unit) {
     val ctx = LocalContext.current
     val upd by Updater.state.collectAsStateWithLifecycle()
+    var betaShown by remember { mutableStateOf(Updater.betaVisible(ctx)) }
+    var beta by remember { mutableStateOf(Updater.beta(ctx)) }
+    var taps by remember { mutableIntStateOf(0) }
+    var lastTap by remember { mutableLongStateOf(0L) }
+    var showLog by remember { mutableStateOf(false) }
+    if (showLog) LogUploadDialog { showLog = false }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
         DmSection(null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(60.dp)
                 Column(Modifier.padding(start = 14.dp)) {
-                    Text("通话记录文案 v$versionName", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ui.Ink)
+                    // 连点版本号 7 下显示「接收测试版更新」开关（照 DM）
+                    Text("通话记录文案 v$versionName", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ui.Ink,
+                        modifier = Modifier.clickable(interactionSource = null, indication = null) {
+                            if (betaShown) return@clickable
+                            val now = System.currentTimeMillis()
+                            taps = if (now - lastTap < 1500) taps + 1 else 1
+                            lastTap = now
+                            if (taps >= 7) {
+                                Updater.showBeta(ctx); betaShown = true
+                                Toast.makeText(ctx, "已显示「接收测试版更新」开关", Toast.LENGTH_SHORT).show()
+                            } else if (taps >= 4) Toast.makeText(ctx, "再点 ${7 - taps} 下", Toast.LENGTH_SHORT).show()
+                        })
                     Text("通话录音自动识别 + 翻译成中文", fontSize = 13.sp, color = Ui.Sub, modifier = Modifier.padding(top = 3.dp))
                 }
             }
@@ -771,6 +793,20 @@ private fun AboutPage(modifier: Modifier, versionName: String, onChangelog: () -
                     else -> DmButton("检查更新") { Updater.check(ctx) }
                 }
             }
+            // 接收测试版更新：放在「检查更新」下面（照 DM），平时藏着
+            if (betaShown) {
+                HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = Ui.Line)
+                Row(Modifier.fillMaxWidth().clickable { beta = !beta; Updater.setBeta(ctx, beta); if (beta) Updater.check(ctx) }
+                    .padding(horizontal = 6.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("接收测试版更新", fontSize = 15.sp, color = Ui.Ink)
+                        Text("只给开发者自己测试用：打开后检查更新会收到还没正式发布的测试版", fontSize = 12.sp, color = Ui.Sub,
+                            lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    Switch(checked = beta, onCheckedChange = { beta = it; Updater.setBeta(ctx, it); if (it) Updater.check(ctx) },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Ui.Primary))
+                }
+            }
         }
         DmSection("帮助") {
             AboutRow("版本更新内容", "每个版本改了什么", onChangelog)
@@ -780,8 +816,10 @@ private fun AboutPage(modifier: Modifier, versionName: String, onChangelog: () -
             }
             HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = Ui.Line)
             AboutRow("下载安装包", "GitHub 上的最新安装包（apk 文件夹）") {
-                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK_PAGE))) }
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.apkPage(ctx)))) }
             }
+            HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = Ui.Line)
+            AboutRow("上传日志", "出了问题点这里：把日志交给开发者查原因（点了才传）") { showLog = true }
         }
     }
 }
@@ -855,7 +893,7 @@ private fun DmUpdateDialog(st: Updater.State, current: String) {
         },
         dismissButton = {
             TextButton(onClick = {
-                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK_PAGE))) }
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.apkPage(ctx)))) }
             }) { Text("在 GitHub 查看", color = Ui.Sub) }
         },
         confirmButton = {
@@ -1368,4 +1406,102 @@ private fun SegmentRow(s: Segment, translated: Boolean) {
             }
         }
     }
+}
+
+
+/**
+ * 上传日志（照 DM）：日志传到 GitHub 仓库 call-recording-copy 的 logs 分支。
+ * 第一次要填一个只能写这个仓库的 GitHub 密钥；也可以不上传，直接「分享日志」发给开发者。
+ */
+@Composable
+private fun LogUploadDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    var token by remember { mutableStateOf(AppLog.token(ctx)) }
+    var editKey by remember { mutableStateOf(AppLog.token(ctx).isBlank()) }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        shape = RoundedCornerShape(22.dp),
+        containerColor = Ui.Card,
+        title = { Text("上传日志", fontWeight = FontWeight.Bold, color = Ui.Ink) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                when {
+                    busy -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Ui.Primary)
+                        Text("正在上传日志…", color = Ui.Ink, modifier = Modifier.padding(start = 12.dp))
+                    }
+                    result != null -> {
+                        Text("上传好了。把下面的地址发给开发者就行：", fontSize = 14.sp, color = Ui.Ink)
+                        Text(result!!, fontSize = 12.sp, color = Ui.Primary, lineHeight = 16.sp,
+                            modifier = Modifier.padding(top = 6.dp).clickable {
+                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result))) }
+                            })
+                    }
+                    else -> {
+                        Text("日志会交给开发者，用来查出问题在哪里。\n日志里有手机型号、设置、识别和更新成功或失败的原因；" +
+                            "不包含联系人名字、电话号码、通话内容和识别密钥（仓库是公开的）。",
+                            fontSize = 13.sp, color = Ui.Ink, lineHeight = 19.sp)
+                        if (editKey) {
+                            Text("第一次上传要填一个 GitHub 密钥（只用来上传日志，存在手机里）：\n" +
+                                "GitHub 网页 → 右上角头像 → Settings → Developer settings → Personal access tokens → " +
+                                "Fine-grained tokens → Generate new token；Repository access 选 Only select repositories → " +
+                                "call-recording-copy；Permissions 里 Contents 选 Read and write；建好后复制到下面。",
+                                fontSize = 12.sp, color = Ui.Sub, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp))
+                            OutlinedTextField(token, { token = it.trim() }, singleLine = true,
+                                label = { Text("GitHub 密钥（github_pat_…）") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        } else {
+                            Text("密钥已设置 · 更换密钥", fontSize = 12.sp, color = Ui.Primary,
+                                modifier = Modifier.padding(top = 10.dp).clickable { editKey = true; token = "" })
+                        }
+                        error?.let { Text(it, fontSize = 13.sp, color = Ui.Red, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp)) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                busy -> {}
+                result != null -> DmButton("复制地址") {
+                    clip.setText(AnnotatedString(result!!))
+                    Toast.makeText(ctx, "已复制", Toast.LENGTH_SHORT).show()
+                    onDismiss()
+                }
+                else -> DmButton("上传", enabled = token.isNotBlank()) {
+                    AppLog.setToken(ctx, token)
+                    busy = true; error = null
+                    thread(name = "log-upload") {
+                        val r = runCatching { AppLog.upload(ctx) }
+                        main.post {
+                            busy = false
+                            r.onSuccess { result = it; editKey = false }
+                                .onFailure {
+                                    error = "上传失败：" + (if (!Scanner.isOnline(ctx)) "没有网络" else it.message)
+                                    if (it.message?.contains("密钥") == true) editKey = true
+                                }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (!busy && result == null) Row {
+                TextButton(onClick = {
+                    // 不想设密钥：直接把日志分享出去（KakaoTalk、微信、邮件）
+                    runCatching {
+                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_SUBJECT, "通话记录文案 日志")
+                            .putExtra(Intent.EXTRA_TEXT, AppLog.text(ctx)), "分享日志"))
+                    }
+                }) { Text("分享日志", color = Ui.Primary) }
+                TextButton(onClick = onDismiss) { Text("取消", color = Ui.Sub) }
+            }
+        }
+    )
 }

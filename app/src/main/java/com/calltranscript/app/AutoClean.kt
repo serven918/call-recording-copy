@@ -64,7 +64,7 @@ object AutoClean {
         }
         _pending.value = waiting
         if (oldRecs.isNotEmpty() || audios > 0)
-            Log.i("AutoClean", "deleted ${oldRecs.size} records, $audios recordings; ${waiting.size} waiting")
+            AppLog.w("自动删除（$days 天前）：记录 ${oldRecs.size} 条，录音 $audios 个，等确认 ${waiting.size} 个")
         return oldRecs.size to audios
     }
 

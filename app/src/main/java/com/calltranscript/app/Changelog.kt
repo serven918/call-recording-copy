@@ -5,6 +5,12 @@ object Changelog {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val entries: List<Entry> = listOf(
+        Entry("3.2", "2026-12-23", listOf(
+            "顶栏加「我的软件」（和 DM 一样）：DM download、DM browser、DM player（手机、电脑）都在里面，点一下直接下载最新版",
+            "关于里加「上传日志」：出了问题点这里，把日志交给开发者查原因（不包含名字、号码、通话内容和密钥）；也可以直接分享日志",
+            "关于里连点版本号 7 下，「检查更新」下面会出现「接收测试版更新」开关（只给开发者测试用）",
+            "识别、更新、自动删除、通话结束都会记日志，方便查问题",
+        )),
         Entry("3.1", "2026-12-23", listOf(
             "界面改成和 DM 套装一样的风格：渐变顶栏（App 图标 + 名字 v版本号），右上角是「关于」和「设置」",
             "风格改为白色 / 黑色 / 护眼绿三种，在设置里点色块切换",

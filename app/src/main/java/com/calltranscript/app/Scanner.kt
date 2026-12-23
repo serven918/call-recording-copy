@@ -77,6 +77,7 @@ object Scanner {
             }
         } catch (e: SecurityException) {
             Log.w(TAG, "no permission", e)
+            AppLog.w("读录音没有权限：${e.message}")
         }
         return out
     }
@@ -158,6 +159,7 @@ object Scanner {
         synchronized(lock) {
             if (r.key.startsWith("media:") && r.key in Prefs.processed(ctx)) return true
             if (!isOnline(ctx)) {
+                AppLog.w("没有网络，${AppLog.rec(r.dateMs)} 等联网后再识别")
                 _lastError.value = "没有网络，请检查网络，联网后会自动识别"
                 return false
             }
@@ -170,11 +172,13 @@ object Scanner {
                     src = r.uri.toString(), engine = "online", translated = translate))
                 Prefs.markProcessed(ctx, r.key)
                 Prefs.unmarkFailed(ctx, r.key)
+                AppLog.w("识别成功：${AppLog.rec(r.dateMs)} ${segs.size} 句，${Engine.provider(ctx)}" + if (translate) " + 翻译" else "")
                 _lastError.value = null
                 if (notify) notifyDone(ctx, r.title, segs.size)
                 return true
             } catch (e: Exception) {
                 Log.e(TAG, "recognize failed: ${r.title}", e)
+                AppLog.w("识别失败：${AppLog.rec(r.dateMs)} ${e.javaClass.simpleName} ${(e.message ?: "").replace(r.title, "…").take(300)}")
                 if (!isOnline(ctx)) {
                     _lastError.value = "「${r.title}」识别失败：连不上 Google 服务器，请检查网络，联网后会自动识别"
                     return false
@@ -220,6 +224,7 @@ object Scanner {
                 _lastError.value = null
             } catch (e: Exception) {
                 Log.e(TAG, "rerun failed", e)
+                AppLog.w("重新识别失败：${e.javaClass.simpleName} ${(e.message ?: "").take(300)}")
                 _lastError.value = "「${rec.title}」重新识别失败：${friendly(e)}"
             } finally {
                 _status.value = Status.Idle

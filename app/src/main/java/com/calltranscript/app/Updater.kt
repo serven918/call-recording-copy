@@ -27,12 +27,27 @@ import kotlin.concurrent.thread
  */
 object Updater {
     private const val REPO = "serven918/call-recording-copy"
-    private val BASES = listOf(
-        "https://raw.githubusercontent.com/$REPO/main/",
-        "https://cdn.jsdelivr.net/gh/$REPO@main/",
+    /** 接收测试版更新（照 DM：只给开发者自己测试用）：打开后读 GitHub 的 beta 分支 */
+    fun beta(ctx: Context) = sp(ctx).getBoolean("beta", false)
+    fun setBeta(ctx: Context, on: Boolean) {
+        sp(ctx).edit().putBoolean("beta", on).putLong("update_checked", 0).apply()
+        AppLog.w("接收测试版更新：" + if (on) "打开" else "关闭")
+        val s = _state.value
+        if (s !is State.Downloading) _state.value = State.Idle
+        lastCheck = 0
+    }
+    /** 测试版开关平时藏着：在「关于」里连点版本号 7 下才出现；打开过就一直显示 */
+    fun betaVisible(ctx: Context) = sp(ctx).getBoolean("beta", false) || sp(ctx).getBoolean("betaShown", false)
+    fun showBeta(ctx: Context) = sp(ctx).edit().putBoolean("betaShown", true).apply()
+
+    private fun branch(ctx: Context) = if (beta(ctx)) "beta" else "main"
+    private fun bases(ctx: Context) = listOf(
+        "https://raw.githubusercontent.com/$REPO/${branch(ctx)}/",
+        "https://cdn.jsdelivr.net/gh/$REPO@${branch(ctx)}/",
     )
     const val PAGE = "https://github.com/$REPO"
     const val APK_PAGE = "https://github.com/$REPO/tree/main/apk"
+    fun apkPage(ctx: Context) = "https://github.com/$REPO/tree/${branch(ctx)}/apk"
 
     /** changelog：比当前版本新的每个版本（新的在前） */
     data class Info(val versionCode: Int, val versionName: String, val apk: String,
@@ -109,21 +124,25 @@ object Updater {
         if (!silent) _state.value = State.Checking
         thread(name = "update-check") {
             try {
-                val info = parseInfo(JSONObject(fetchText("version.json")), ctx)
+                val info = parseInfo(JSONObject(fetchText(ctx, "version.json")), ctx)
                 sp(ctx).edit().putLong("update_checked", System.currentTimeMillis()).apply()
                 val cur = _state.value
                 when {
-                    info.versionCode <= currentCode(ctx) ->
+                    info.versionCode <= currentCode(ctx) -> {
+                        if (!silent) AppLog.w("检查更新：已是最新 v${currentName(ctx)}")
                         _state.value = if (silent) State.Idle else State.UpToDate(currentName(ctx))
+                    }
                     // 已经下载好同一个版本：保持「可以安装」
                     cur is State.Ready && cur.info.versionCode >= info.versionCode -> {}
                     else -> {
+                        if (_state.value !is State.Available) AppLog.w("检查更新：发现新版本 v${info.versionName}" + if (beta(ctx)) "（测试版）" else "")
                         _state.value = State.Available(info)
                         if (autoDownload) download(ctx, info, auto = true)
                     }
                 }
             } catch (e: Exception) {
                 Log.w("Updater", "check failed", e)
+                AppLog.w("检查更新失败：${e.javaClass.simpleName} ${e.message}")
                 // 检查不到就不拦，照常使用
                 if (!silent) _state.value = State.Failed(
                     if (!Scanner.isOnline(ctx)) "没有网络，请联网后再检查" else "检查更新失败，请稍后再试")
@@ -142,14 +161,14 @@ object Updater {
         thread(name = "update-download") {
             var info = info0
             if (!auto) runCatching {
-                val latest = parseInfo(JSONObject(fetchText("version.json")), ctx)
+                val latest = parseInfo(JSONObject(fetchText(ctx, "version.json")), ctx)
                 if (latest.versionCode > info.versionCode) info = latest
             }
             val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, "CallTranscript-v${info.versionName}.apk")
             var lastErr: Exception? = null
-            for (base in BASES) {
+            for (base in bases(ctx)) {
                 try {
                     val c = open(base + info.apk)
                     val total = c.contentLengthLong
@@ -188,6 +207,7 @@ object Updater {
                 }
             }
             file.delete()
+            AppLog.w("下载 v${info.versionName} 失败：${lastErr?.javaClass?.simpleName} ${lastErr?.message}")
             if (auto) { _state.value = State.Available(info); return@thread }   // 后台下载失败：打开 App 时再说
             _state.value = State.DownloadFailed(info, if (!Scanner.isOnline(ctx)) "没有网络" else
                 (lastErr?.message?.takeIf { it.contains("不完整") } ?: "连不上下载服务器"))
@@ -263,9 +283,9 @@ object Updater {
         return c
     }
 
-    private fun fetchText(path: String): String {
+    private fun fetchText(ctx: Context, path: String): String {
         var lastErr: Exception? = null
-        for (base in BASES) {
+        for (base in bases(ctx)) {
             try {
                 return open(base + path + "?t=" + System.currentTimeMillis() / 60_000)
                     .inputStream.bufferedReader().use { it.readText() }

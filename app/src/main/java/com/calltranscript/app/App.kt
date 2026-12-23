@@ -8,6 +8,7 @@ import android.content.Context
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        AppLog.init(this)
         RecordStore.init(this)
         ThemePrefs.init(this)
         val nm = getSystemService(NotificationManager::class.java)

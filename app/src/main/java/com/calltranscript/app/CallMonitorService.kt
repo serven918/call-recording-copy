@@ -66,6 +66,7 @@ class CallMonitorService : Service() {
             TelephonyManager.CALL_STATE_IDLE -> {
                 if (inCall && Prefs.isEnabled(this)) {
                     Log.i(TAG, "call ended -> schedule recognition")
+                    AppLog.w("通话结束，8 秒后开始识别")
                     TranscribeWorker.runNow(this, delaySec = 8)   // 等录音文件写完
                 }
                 inCall = false
