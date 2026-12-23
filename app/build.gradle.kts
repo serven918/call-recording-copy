@@ -12,8 +12,8 @@ android {
         applicationId = "com.calltranscript.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "4.3"
+        versionCode = 35
+        versionName = "4.4"
     }
 
     // 固定签名：以后重新编译的新版本可以直接覆盖安装。

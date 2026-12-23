@@ -5,6 +5,9 @@ object Changelog {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val entries: List<Entry> = listOf(
+        Entry("4.4", "2026-12-23", listOf(
+            "我的软件：DM文件管理器换成它的新图标（绿青色旋涡 + 文件夹）",
+        )),
         Entry("4.3", "2026-12-23", listOf(
             "图标换成你选的：DM 旋涡（蓝、紫、青色）+ 中间蓝色圆里电话和三行文字，和 DM 其他软件一样大",
         )),
