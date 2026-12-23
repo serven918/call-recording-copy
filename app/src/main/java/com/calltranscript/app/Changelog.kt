@@ -5,6 +5,9 @@ object Changelog {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val entries: List<Entry> = listOf(
+        Entry("3.5", "2026-12-23", listOf(
+            "修好「我的软件」里 DM download、DM browser、DM player 下载不了的问题（改从 DM 的公开下载页下载）",
+        )),
         Entry("3.4", "2026-12-23", listOf(
             "软件名改成「DM通话记录文案」（桌面图标、顶栏、关于、通知都改了）",
             "DM套装、DM download、DM browser、DM player、DM文件管理器的「我的软件」里也加上 DM通话记录文案（跟着这些软件的下次更新）",

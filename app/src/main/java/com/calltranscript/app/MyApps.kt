@@ -49,9 +49,9 @@ object MyApps {
         App(R.drawable.dm_pc_player, "DM player", "电脑", "视频播放器 + 浏览器：常见格式都能放，网页视频直接播放", "DM-player-Setup-", "exe"),
     )
 
-    private const val DM_REPO = "serven918/download-manager"
+    private const val DM_REPO = "serven918/dm-release"   // DM 的公开下载仓库（download-manager 是私有的）
     private const val FM_REPO = "serven918/dm-file-manager"
-    const val DM_RELEASE_PAGE = "https://github.com/$DM_REPO/tree/main/release"
+    const val DM_RELEASE_PAGE = "https://github.com/serven918/dm-release/tree/main/release"
 
     /** 在 release 文件夹里找最新的安装包，返回直接下载地址；找不到返回 null */
     private fun findRelease(repo: String, prefix: String, ext: String): String? = runCatching {
