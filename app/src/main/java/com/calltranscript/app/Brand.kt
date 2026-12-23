@@ -82,9 +82,9 @@ enum class Brand(val label: String) {
     val backgroundHelp: String
         get() = when (this) {
             SAMSUNG -> "设置 → 电池 → 后台使用限制 → 把本 App 加入「从不休眠的应用」；\n" +
-                "设置 → 应用 → 通话记录文案 → 电池 → 选「不受限制」"
+                "设置 → 应用 → DM通话记录文案 → 电池 → 选「不受限制」"
             XIAOMI -> "安全中心 → 应用管理 → 权限 → 自启动 → 打开本 App；\n" +
-                "设置 → 应用设置 → 通话记录文案 → 省电策略 → 选「无限制」"
+                "设置 → 应用设置 → DM通话记录文案 → 省电策略 → 选「无限制」"
             HUAWEI, HONOR -> "设置 → 应用 → 应用启动管理 → 找到本 App，关闭「自动管理」，\n" +
                 "然后打开「允许自启动」「允许关联启动」「允许后台活动」"
             OPPO, ONEPLUS, REALME -> "设置 → 应用 → 自启动管理 → 打开本 App；\n" +

@@ -78,7 +78,7 @@ object Summary {
             .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + 3600_000L)
             .putExtra(CalendarContract.Events.TITLE, it.text)
-            .putExtra(CalendarContract.Events.DESCRIPTION, "来自通话记录文案：${contactName(r.title)}\n${r.summary.orEmpty()}")
+            .putExtra(CalendarContract.Events.DESCRIPTION, "来自DM通话记录文案：${contactName(r.title)}\n${r.summary.orEmpty()}")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

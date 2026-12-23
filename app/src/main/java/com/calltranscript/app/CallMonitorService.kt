@@ -35,7 +35,7 @@ class CallMonitorService : Service() {
             return START_NOT_STICKY
         }
         val n = Notifs.builder(this, App.CHANNEL_SERVICE)
-            .setContentTitle("通话记录文案正在后台运行")
+            .setContentTitle("DM通话记录文案正在后台运行")
             .setContentText("通话结束后会自动识别" + if (Prefs.translate(this)) "并翻译" else "")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)

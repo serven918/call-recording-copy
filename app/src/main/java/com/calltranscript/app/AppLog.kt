@@ -41,7 +41,7 @@ object AppLog {
     /** 日志全文：开头是手机和设置的概况（没有密钥） */
     fun text(ctx: Context): String {
         val sb = StringBuilder()
-        sb.append("通话记录文案 v").append(Updater.currentName(ctx)).append(" (").append(Updater.currentCode(ctx)).append(")\n")
+        sb.append("DM通话记录文案 v").append(Updater.currentName(ctx)).append(" (").append(Updater.currentCode(ctx)).append(")\n")
         sb.append("手机：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
             .append("，Android ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n")
         sb.append("识别模式：").append(Prefs.mode(ctx)).append("，识别服务：").append(Engine.provider(ctx))

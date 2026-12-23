@@ -308,7 +308,7 @@ private fun MainScreen(resumeTick: Int) {
             when (tab) {
                 1 -> DmTopBar("设置", onBack = { tab = 0 })
                 2 -> DmTopBar("关于", onBack = { tab = 0 })
-                else -> DmTopBar("通话记录文案", version = versionName, onTitleClick = { showChangelog = true }) {
+                else -> DmTopBar("DM通话记录文案", version = versionName, onTitleClick = { showChangelog = true }) {
                     // 右边一排图标：我的软件、关于、设置（DM：不要三个点菜单）
                     IconButton(onClick = { showMyApps = true }) {
                         Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_apps), contentDescription = "我的软件")
@@ -810,7 +810,7 @@ private fun AboutPage(modifier: Modifier, versionName: String, onChangelog: () -
                 AppIcon(60.dp)
                 Column(Modifier.padding(start = 14.dp)) {
                     // 连点版本号 7 下显示「接收测试版更新」开关（照 DM）
-                    Text("通话记录文案 v$versionName", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ui.Ink,
+                    Text("DM通话记录文案 v$versionName", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ui.Ink,
                         modifier = Modifier.clickable(interactionSource = null, indication = null) {
                             if (betaShown) return@clickable
                             val now = System.currentTimeMillis()
@@ -927,7 +927,7 @@ private fun DmUpdateDialog(st: Updater.State, current: String) {
                             modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(CircleShape))
                     }
                     is Updater.State.Ready -> Text(
-                        "v${info.versionName} 下载完成。在接下来的安装界面里点「安装」或「更新」即可（第一次需要允许 通话记录文案 安装应用）。",
+                        "v${info.versionName} 下载完成。在接下来的安装界面里点「安装」或「更新」即可（第一次需要允许 DM通话记录文案 安装应用）。",
                         fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Ink)
                     is Updater.State.DownloadFailed -> Text(
                         "下载失败：${st.msg}\n可以点「重试」，或点「在 GitHub 查看」手动下载安装。",
@@ -1258,7 +1258,7 @@ private fun SettingsPage(
                         SettingsRow(icon = Icons.Filled.Share, tint = Ui.Primary,
                             title = "备份到文件",
                             subtitle = "通话记录（文字、摘要、收藏、备注）和设置存成一个文件；不含录音和密钥",
-                            status = null, action = "备份", onClick = { saveLauncher.launch("通话记录文案备份-$stamp.json") })
+                            status = null, action = "备份", onClick = { saveLauncher.launch("DM通话记录文案备份-$stamp.json") })
                         SettingsDivider()
                         SettingsRow(icon = Icons.Filled.Refresh, tint = Ui.Primary,
                             title = "从备份恢复",
@@ -1683,7 +1683,7 @@ private fun LogUploadDialog(onDismiss: () -> Unit) {
                     // 不想设密钥：直接把日志分享出去（KakaoTalk、微信、邮件）
                     runCatching {
                         ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_SUBJECT, "通话记录文案 日志")
+                            .putExtra(Intent.EXTRA_SUBJECT, "DM通话记录文案 日志")
                             .putExtra(Intent.EXTRA_TEXT, AppLog.text(ctx)), "分享日志"))
                     }
                 }) { Text("分享日志", color = Ui.Primary) }

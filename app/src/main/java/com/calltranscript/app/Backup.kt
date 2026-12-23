@@ -25,7 +25,7 @@ object Backup {
                 is Boolean, is Int, is Long, is Float, is String -> settings.put(k, JSONObject().put(typeOf(v), v))
             }
         }
-        val o = JSONObject().put("app", "通话记录文案").put("format", 1)
+        val o = JSONObject().put("app", "DM通话记录文案").put("format", 1)
             .put("version", Updater.currentName(ctx)).put("time", System.currentTimeMillis())
             .put("records", recs).put("settings", settings)
             .put("style", ThemePrefs.style.value)
@@ -41,7 +41,7 @@ object Backup {
     fun import(ctx: Context, uri: Uri): Int {
         val text = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
         val o = runCatching { JSONObject(text) }.getOrNull()
-        if (o == null || o.optString("app") != "通话记录文案") throw IllegalArgumentException("这不是通话记录文案的备份文件")
+        if (o == null || o.optString("app") !in setOf("DM通话记录文案", "通话记录文案")) throw IllegalArgumentException("这不是DM通话记录文案的备份文件")
         val n = RecordStore.importJson(o.optJSONArray("records") ?: JSONArray())
         o.optJSONObject("settings")?.let { st ->
             val e = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()

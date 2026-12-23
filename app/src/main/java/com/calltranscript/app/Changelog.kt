@@ -5,6 +5,10 @@ object Changelog {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val entries: List<Entry> = listOf(
+        Entry("3.4", "2026-12-23", listOf(
+            "软件名改成「DM通话记录文案」（桌面图标、顶栏、关于、通知都改了）",
+            "DM套装、DM download、DM browser、DM player、DM文件管理器的「我的软件」里也加上 DM通话记录文案（跟着这些软件的下次更新）",
+        )),
         Entry("3.3", "2026-12-23", listOf(
             "搜索：顶栏下面点「搜索」，按名字、号码、通话内容、备注、摘要查找，列表里直接显示搜到的那一句",
             "AI 通话摘要：识别完自动写 2～3 句要点（设置里可以关），也可以在通话里点「生成摘要」",

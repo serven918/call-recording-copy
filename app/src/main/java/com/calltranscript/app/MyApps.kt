@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
 
 /**
  * 我的软件（照 DM 的 MyApps）：serven918 开发的软件，每个带图标；整块点一下就直接下载这个软件最新的安装包。
- * DM 的软件在 serven918/download-manager 的 release 文件夹；通话记录文案在本仓库的 apk 文件夹。
+ * DM 的软件在 serven918/download-manager 的 release 文件夹；DM通话记录文案在本仓库的 apk 文件夹。
  */
 object MyApps {
     /** 图标, 名字, 手机/电脑, 介绍, 安装包名字前缀, 后缀（null = 本软件） */
@@ -40,7 +40,7 @@ object MyApps {
                    val repo: String = DM_REPO)
 
     val apps = listOf(
-        App(R.mipmap.ic_launcher, "通话记录文案", "手机", "通话录音自动识别成文字，其他语言翻译成中文，中文翻译成韩文", null, "apk"),
+        App(R.mipmap.ic_launcher, "DM通话记录文案", "手机", "通话录音自动识别成文字，其他语言翻译成中文，中文翻译成韩文", null, "apk"),
         App(R.drawable.dmfm_fg, "DM文件管理器", "手机", "文件管理、压缩包、清理、电脑连接：用电脑浏览器管理手机文件", "DM-files-", "apk", FM_REPO),
         App(R.drawable.dm_download, "DM download", "手机", "单独的下载器：多线程下载、断点续传、静音模式、m3u8", "DM-download-", "apk"),
         App(R.drawable.dm_browser, "DM browser", "手机", "单独的浏览器：网页视频检测、一键下载、广告拦截、整页翻译", "DM-browser-", "apk"),
@@ -73,7 +73,7 @@ object MyApps {
     fun download(ctx: Context, app: App) {
         if (app.prefix == null) {           // 本软件：直接走检查更新
             Updater.check(ctx)
-            Toast.makeText(ctx, "正在检查通话记录文案的新版本…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "正在检查DM通话记录文案的新版本…", Toast.LENGTH_SHORT).show()
             return
         }
         Toast.makeText(ctx, "正在下载 ${app.name}（${app.device}）…", Toast.LENGTH_SHORT).show()
