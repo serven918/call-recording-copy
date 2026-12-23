@@ -44,6 +44,7 @@ object SiliconFlow {
             onStage("上传并识别（国内免费）")
             try {
                 val text = upload(ctx, bytes, "call.$ext", mime, model)
+                Usage.addRequest(ctx)
                 return toSegments(clean(text), durationMs)
             } catch (e: Gemini.ApiException) {
                 lastErr = e
@@ -51,6 +52,34 @@ object SiliconFlow {
             }
         }
         throw lastErr ?: Gemini.ApiException("识别失败", true)
+    }
+
+    /** 免费的文字模型（通话摘要用），第一个不行换下一个 */
+    private val CHAT_MODELS = listOf("Qwen/Qwen2.5-7B-Instruct", "THUDM/glm-4-9b-chat", "Qwen/Qwen3-8B")
+
+    fun chatJson(ctx: Context, prompt: String): String {
+        var lastErr: Exception? = null
+        for (model in CHAT_MODELS) {
+            try {
+                val body = org.json.JSONObject().put("model", model)
+                    .put("messages", org.json.JSONArray().put(org.json.JSONObject().put("role", "user").put("content", prompt)))
+                    .put("response_format", org.json.JSONObject().put("type", "json_object"))
+                    .put("enable_thinking", false)
+                val c = (URL("$BASE/chat/completions").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 120_000; doOutput = true
+                    setRequestProperty("Authorization", "Bearer ${apiKey(ctx)}")
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                val r = org.json.JSONObject(check(c))
+                Usage.addRequest(ctx)
+                return r.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+            } catch (e: Gemini.ApiException) {
+                lastErr = e
+                if (e.code in listOf(401, 403)) throw e
+            }
+        }
+        throw lastErr ?: Gemini.ApiException("生成摘要失败", true)
     }
 
     private fun upload(ctx: Context, bytes: ByteArray, name: String, mime: String, model: String): String {

@@ -117,6 +117,16 @@ object Gemini {
     // ---------------- 内部 ----------------
 
     /** 依次尝试各模型；繁忙 / 额度 / 模型下线时等几秒或换下一个模型 */
+    /** 纯文字请求（通话摘要用）：返回模型输出的 JSON 文字 */
+    fun generateJson(ctx: Context, prompt: String, schema: JSONObject): String {
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+            .put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("responseSchema", schema))
+        val r = generateWithFallback(ctx, body.toString()) {}
+        return r.getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
+            .getJSONArray("parts").getJSONObject(0).getString("text")
+    }
+
     private fun generateWithFallback(ctx: Context, body: String, onStage: (String) -> Unit): JSONObject {
         var lastErr: ApiException? = null
         val models = candidates(ctx)
@@ -126,6 +136,7 @@ object Gemini {
                     val r = JSONObject(request(ctx, "POST",
                         "$BASE/v1beta/models/$model:generateContent", body))
                     sp(ctx).edit().putString("gemini_model_ok", model).apply()
+                    Usage.addRequest(ctx)
                     return r
                 } catch (e: ApiException) {
                     lastErr = e

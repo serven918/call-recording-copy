@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -50,6 +50,10 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -157,6 +161,8 @@ private fun MainScreen(resumeTick: Int) {
     var showKeyDialog by remember { mutableStateOf(false) }
     // 更新后第一次打开，自动显示这次更新的内容
     var showMyApps by remember { mutableStateOf(false) }
+    var shareMenu by remember { mutableStateOf<List<CallRecord>?>(null) }
+    shareMenu?.let { recs -> ShareDialog(recs) { shareMenu = null } }
     if (showMyApps) MyAppsDialog { showMyApps = false }
     var showChangelog by remember { mutableStateOf(Prefs.seenVersion(ctx) != versionName) }
 
@@ -198,6 +204,16 @@ private fun MainScreen(resumeTick: Int) {
     // 按日期分组：今天默认展开，其他日期默认收起
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
     var expandedDays by remember { mutableStateOf(setOf(todayKey)) }
+    // 搜索、只看收藏、按联系人筛选
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var onlyStar by remember { mutableStateOf(false) }
+    var contactFilter by remember { mutableStateOf<String?>(null) }
+    val filtering = query.isNotBlank() || onlyStar || contactFilter != null
+    val shown = remember(records, query, onlyStar, contactFilter) {
+        records.filter { r -> r.matches(query) && (!onlyStar || r.starred) &&
+            (contactFilter == null || contactName(r.title) == contactFilter) }
+    }
 
     // ---- 删除手机里的录音文件（安卓 11+ 需要在系统对话框里确认）----
     var pendingAudioDelete by remember { mutableStateOf<List<CallRecord>>(emptyList()) }
@@ -340,6 +356,9 @@ private fun MainScreen(resumeTick: Int) {
                     if (records.isEmpty()) Toast.makeText(ctx, "还没有通话记录", Toast.LENGTH_SHORT).show()
                     else { selecting = true; selected = emptySet() }
                 })
+                add(Triple(if (searching) "关闭搜索" else "搜索", null) {
+                    searching = !searching; if (!searching) query = ""
+                })
                 add(Triple("立即识别", null) {
                     Scanner.clearError(ctx); failedCount = 0
                     if (!Engine.hasKey(ctx)) { showKeyDialog = true }
@@ -351,10 +370,15 @@ private fun MainScreen(resumeTick: Int) {
                 })
             })
         } else {
-            val all = selected.size == records.size && records.isNotEmpty()
+            val all = shown.isNotEmpty() && shown.all { it.id in selected }
             DmActionRow(listOf(
                 Triple(if (all) "取消全选" else "全选", null) {
-                    selected = if (all) emptySet() else records.map { it.id }.toSet()
+                    selected = if (all) emptySet() else shown.map { it.id }.toSet()
+                },
+                Triple("分享", null) {
+                    val recs = records.filter { it.id in selected }
+                    if (recs.isEmpty()) Toast.makeText(ctx, "先选要分享的记录", Toast.LENGTH_SHORT).show()
+                    else shareMenu = recs
                 },
                 Triple("删除（${selected.size}）", Ui.Red) {
                     if (selected.isNotEmpty()) confirmDeleteSelected = true
@@ -469,6 +493,34 @@ private fun MainScreen(resumeTick: Int) {
                 }
             }
 
+            // ---------- 搜索框、只看收藏、按联系人筛选 ----------
+            if (searching) item(key = "search") {
+                OutlinedTextField(query, { query = it }, singleLine = true,
+                    placeholder = { Text("搜索名字、号码、通话内容、备注") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "清空") } },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Ui.Card, unfocusedContainerColor = Ui.Card),
+                    modifier = Modifier.fillMaxWidth())
+            }
+            if (records.isNotEmpty()) item(key = "filters") {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(selected = !onlyStar && contactFilter == null, onClick = { onlyStar = false; contactFilter = null },
+                        label = { Text("全部 ${records.size}") })
+                    FilterChip(selected = onlyStar, onClick = { onlyStar = !onlyStar },
+                        label = { Text("★ 收藏 ${records.count { it.starred }}") })
+                    contactFilter?.let { c ->
+                        FilterChip(selected = true, onClick = { contactFilter = null },
+                            label = { Text("只看：") ; androidx.compose.material3.Text(c) },
+                            trailingIcon = { Icon(Icons.Filled.Close, "取消", Modifier.size(16.dp)) })
+                    }
+                }
+            }
+            if (filtering && shown.isEmpty()) item(key = "nomatch") {
+                Text("没有找到符合条件的通话记录", fontSize = 14.sp, color = Ui.Sub,
+                    modifier = Modifier.fillMaxWidth().padding(top = 30.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
             if (records.isEmpty()) {
                 item(key = "empty") {
                     Column(Modifier.fillMaxWidth().padding(top = 40.dp, start = 24.dp, end = 24.dp),
@@ -489,10 +541,10 @@ private fun MainScreen(resumeTick: Int) {
                 }
             } else {
                 val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                val groups = records.groupBy { dayFmt.format(Date(it.id)) }
+                val groups = shown.groupBy { dayFmt.format(Date(it.id)) }
                 groups.forEach { (day, recs) ->
                     item(key = "day-$day") {
-                        val open = day in expandedDays
+                        val open = filtering || day in expandedDays
                         val ids = recs.map { it.id }.toSet()
                         Row(
                             Modifier.fillMaxWidth()
@@ -516,7 +568,7 @@ private fun MainScreen(resumeTick: Int) {
                             }
                         }
                     }
-                    if (day in expandedDays) {
+                    if (filtering || day in expandedDays) {
                         items(recs, key = { it.id }) { r ->
                             RecordCard(
                                 r,
@@ -524,6 +576,8 @@ private fun MainScreen(resumeTick: Int) {
                                 checked = r.id in selected,
                                 onToggle = { selected = if (r.id in selected) selected - r.id else selected + r.id },
                                 onDelete = { confirmDeleteId = r.id },
+                                onContact = { contactFilter = it },
+                                highlight = query,
                             )
                         }
                     }
@@ -544,7 +598,7 @@ private fun MainScreen(resumeTick: Int) {
                         Text("v${e.version}（${e.date}）" + if (e.version == versionName) " · 当前版本" else "",
                             fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Ui.Ink,
                             modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-                        e.items.forEach { Text("• $it", fontSize = 13.sp, lineHeight = 19.sp, color = Ui.Ink) }
+                        e.items.forEach { androidx.compose.material3.Text("• $it", fontSize = 13.sp, lineHeight = 19.sp, color = Ui.Ink) }
                     }
                 }
             },
@@ -885,7 +939,7 @@ private fun DmUpdateDialog(st: Updater.State, current: String) {
                             Text("v${e.version}" + (if (e.date.isNotEmpty()) "（${e.date}）" else ""),
                                 fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Ui.Ink,
                                 modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
-                            e.items.forEach { Text("• $it", fontSize = 13.5.sp, lineHeight = 20.sp, color = Ui.Ink) }
+                            e.items.forEach { androidx.compose.material3.Text("• $it", fontSize = 13.5.sp, lineHeight = 20.sp, color = Ui.Ink) }
                         }
                     }
                 }
@@ -1075,6 +1129,24 @@ private fun SettingsPage(
                         }
                     }
 
+                    // ---- 语言（和 DM 一样放在设置里）----
+                    SettingsGroup("语言") {
+                        val lang by Tr.langFlow.collectAsStateWithLifecycle()
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("zh" to "中文", "ko" to "한국어").forEach { (key, label) ->
+                                val on = lang == key
+                                androidx.compose.material3.Text((if (on) "✓ " else "") + label, fontSize = 14.sp,
+                                    color = if (on) Ui.Primary else Ui.Ink, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                        .border(if (on) 2.dp else 1.dp, if (on) Ui.Primary else Ui.Line, RoundedCornerShape(12.dp))
+                                        .clickable { Tr.setLang(ctx, key) }.padding(vertical = 11.dp))
+                            }
+                        }
+                        Text("只换界面文字；识别和翻译的结果不变（其他语言 → 中文，中文 → 韩文）", fontSize = 12.sp,
+                            color = Ui.Sub, lineHeight = 16.sp, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
+                    }
+
                     SettingsGroup("识别服务") {
                         SettingsRow(
                             icon = Icons.Filled.Build, tint = Ui.Primary,
@@ -1087,6 +1159,38 @@ private fun SettingsPage(
                             title = "API 密钥",
                             subtitle = if (hasKey) "已设置并检查可用" else "还没设置，无法识别",
                             status = hasKey, action = if (hasKey) "修改" else "去设置", onClick = onEngine)
+                        SettingsDivider()
+                        var autoSum by remember { mutableStateOf(Summary.auto(ctx)) }
+                        Row(Modifier.fillMaxWidth().clickable { autoSum = !autoSum; Summary.setAuto(ctx, autoSum) }
+                            .padding(horizontal = 6.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("识别完自动生成通话摘要", fontSize = 15.sp, color = Ui.Ink)
+                                Text("2～3 句要点，并列出提到的时间、地点、金额、待办（会多用一次识别额度）",
+                                    fontSize = 12.sp, color = Ui.Sub, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
+                            }
+                            Switch(checked = autoSum, onCheckedChange = { autoSum = it; Summary.setAuto(ctx, it) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = Ui.Primary))
+                        }
+                        SettingsDivider()
+                        var showOnly by remember { mutableStateOf(false) }
+                        var onlyTick by remember { mutableIntStateOf(0) }
+                        val onlyOn = remember(onlyTick) { Prefs.onlyMode(ctx) && Prefs.onlyList(ctx).isNotEmpty() }
+                        SettingsRow(icon = Icons.Filled.Person, tint = Ui.Primary,
+                            title = "识别哪些电话",
+                            subtitle = if (onlyOn) "只识别指定的人：" + Prefs.onlyList(ctx).sorted().joinToString("、").take(60)
+                                else "全部通话",
+                            status = null, action = "设置", onClick = { showOnly = true })
+                        if (showOnly) OnlyContactsDialog { showOnly = false; onlyTick++ }
+                        SettingsDivider()
+                        val usageTick by Scanner.status.collectAsStateWithLifecycle()
+                        val usage = remember(usageTick) {
+                            "本月识别 ${Usage.monthMinutes(ctx)} 分钟（${Usage.monthCalls(ctx)} 通）· 今天调用识别服务 ${Usage.todayRequests(ctx)} 次"
+                        }
+                        SettingsRow(icon = Icons.Filled.Info, tint = Ui.Primary,
+                            title = "用量统计",
+                            subtitle = usage + "\n" + if (sf) "硅基流动的语音识别免费，不限次数"
+                                else "Gemini 免费额度每天重置，Google 不提供查询剩余额度；用完时会自动换模型，或在 1 小时后重试",
+                            status = null, action = null, onClick = null)
                     }
 
                     SettingsGroup("通话录音") {
@@ -1130,6 +1234,36 @@ private fun SettingsPage(
                                     else "未允许：过期录音要在打开 App 时点一下确认删除",
                                 status = allFilesOk, action = if (allFilesOk) null else "去允许", onClick = onAllFiles)
                         }
+                    }
+
+                    // ---- 备份 / 恢复：换手机、重装后导入 ----
+                    SettingsGroup("备份 / 恢复") {
+                        val stamp = remember { SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) }
+                        val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                            if (uri != null) thread {
+                                val r = runCatching { Backup.export(ctx, uri) }
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    Toast.makeText(ctx, r.fold({ "已备份 $it 条记录" }, { "备份失败：${it.message}" }), Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                        val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                            if (uri != null) thread {
+                                val r = runCatching { Backup.import(ctx, uri) }
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    Toast.makeText(ctx, r.fold({ "恢复好了：新加 $it 条记录，设置已恢复" }, { "恢复失败：${it.message}" }), Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                        SettingsRow(icon = Icons.Filled.Share, tint = Ui.Primary,
+                            title = "备份到文件",
+                            subtitle = "通话记录（文字、摘要、收藏、备注）和设置存成一个文件；不含录音和密钥",
+                            status = null, action = "备份", onClick = { saveLauncher.launch("通话记录文案备份-$stamp.json") })
+                        SettingsDivider()
+                        SettingsRow(icon = Icons.Filled.Refresh, tint = Ui.Primary,
+                            title = "从备份恢复",
+                            subtitle = "换手机、重装后选备份文件导入；已有的记录不会重复",
+                            status = null, action = "恢复", onClick = { openLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*")) })
                     }
 
                     SettingsGroup("后台运行") {
@@ -1204,8 +1338,16 @@ private fun StatusLine(
 private fun RecordCard(
     r: CallRecord, selecting: Boolean, checked: Boolean,
     onToggle: () -> Unit, onDelete: () -> Unit,
+    onContact: (String) -> Unit = {}, highlight: String = "",
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var showNote by remember { mutableStateOf(false) }
+    var editSeg by remember { mutableStateOf<Int?>(null) }
+    var summarizing by remember { mutableStateOf(false) }
+    var share by remember { mutableStateOf(false) }
+    if (share) ShareDialog(listOf(r)) { share = false }
+    if (showNote) NoteDialog(r) { showNote = false }
+    editSeg?.let { i -> r.segments.getOrNull(i)?.let { EditSegmentDialog(r, i) { editSeg = null } } ?: run { editSeg = null } }
     val clipboard = LocalClipboardManager.current
     val ctx = LocalContext.current
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
@@ -1235,9 +1377,10 @@ private fun RecordCard(
         Column(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)) {
             // ---- 头部：头像 + 联系人 + 时间 / 时长 + 语言 ----
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(name)
+                // 点头像：只看这个人的通话
+                Box(Modifier.clip(CircleShape).clickable(enabled = !selecting) { onContact(name) }) { Avatar(name) }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Ui.Ink,
+                    androidx.compose.material3.Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = Ui.Ink,
                         maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
                         Text("${fmt.format(Date(r.id))} · ${formatOffset(r.durationMs)}",
@@ -1250,14 +1393,28 @@ private fun RecordCard(
                 if (selecting) {
                     Checkbox(checked = checked, onCheckedChange = { onToggle() })
                 } else {
+                    // 收藏
+                    IconButton(onClick = { RecordStore.update(r.copy(starred = !r.starred)) }, modifier = Modifier.size(36.dp)) {
+                        androidx.compose.material3.Text(if (r.starred) "★" else "☆", fontSize = 20.sp,
+                            color = if (r.starred) Color(0xFFF59E0B) else Ui.Faint)
+                    }
                     Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
                         contentDescription = null, tint = Ui.Faint, modifier = Modifier.padding(end = 8.dp))
                 }
             }
 
+            if (r.note.isNotBlank()) {
+                androidx.compose.material3.Text("📝 " + r.note, fontSize = 13.sp, color = Ui.Amber, lineHeight = 18.sp, maxLines = if (expanded) 20 else 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 52.dp, end = 10.dp, top = 6.dp).clickable(enabled = !selecting) { showNote = true })
+            }
             if (!expanded || selecting) {
-                // ---- 收起：显示第一句预览 ----
-                Text(r.segments.firstOrNull()?.mainLine(r.translated) ?: "没有识别到内容",
+                // ---- 收起：搜索时显示搜到的那一句，否则显示摘要或第一句 ----
+                val hit = if (highlight.isNotBlank()) r.segments.firstOrNull {
+                    it.text.contains(highlight, true) || it.trans.orEmpty().contains(highlight, true) } else null
+                if (hit == null && r.segments.isEmpty()) Text("没有识别到内容", fontSize = 14.sp, color = Ui.Sub,
+                    modifier = Modifier.padding(start = 52.dp, top = 6.dp))
+                else androidx.compose.material3.Text(hit?.mainLine(r.translated) ?: r.summary ?: r.segments.firstOrNull()?.mainLine(r.translated) ?: "",
                     maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Ink,
                     modifier = Modifier.padding(start = 52.dp, end = 10.dp, top = 6.dp))
@@ -1271,6 +1428,46 @@ private fun RecordCard(
                     }
                     Pill("${r.segments.size} 句", Ui.Sub, Ui.Chip)
                     if (r.audioDeleted) Pill("录音已删除", Ui.Red, Ui.RedSoft)
+                }
+
+                // ---- 通话摘要 + 事项（时间可以加到日历）----
+                Column(Modifier.fillMaxWidth().padding(top = 10.dp, end = 8.dp)
+                    .background(Ui.PrimarySoft, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("通话摘要", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ui.Primary, modifier = Modifier.weight(1f))
+                        if (summarizing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Ui.Primary)
+                        else Text(if (r.summary == null) "生成摘要" else "重新生成", fontSize = 12.sp, color = Ui.Primary,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                                if (!Engine.hasKey(ctx)) { Toast.makeText(ctx, "请先在「设置」里填写 API 密钥", Toast.LENGTH_SHORT).show(); return@clickable }
+                                summarizing = true
+                                thread {
+                                    val err = Scanner.summarize(ctx.applicationContext, r)
+                                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                        summarizing = false
+                                        if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    if (r.summary != null) androidx.compose.material3.Text(r.summary, fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Ink,
+                        modifier = Modifier.padding(top = 4.dp))
+                    else Text("点「生成摘要」，用 2～3 句话总结这通电话，并列出提到的时间、地点、金额、待办",
+                        fontSize = 12.sp, lineHeight = 17.sp, color = Ui.Sub, modifier = Modifier.padding(top = 4.dp))
+                    r.items.forEach { it ->
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(Share.kindLabel(it.kind), fontSize = 11.sp, color = Color.White,
+                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(when (it.kind) {
+                                    "time" -> Ui.Primary; "money" -> Ui.Green; "place" -> Ui.Amber; else -> Color(0xFF8B5CF6) })
+                                    .padding(horizontal = 6.dp, vertical = 1.dp))
+                            androidx.compose.material3.Text(it.text, fontSize = 13.sp, color = Ui.Ink, lineHeight = 18.sp,
+                                modifier = Modifier.weight(1f).padding(start = 8.dp))
+                            if (it.kind == "time" && it.at != null) Text("加到日历", fontSize = 12.sp, color = Ui.Primary,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                                    runCatching { Summary.addToCalendar(ctx, r, it) }.onFailure {
+                                        Toast.makeText(ctx, "没有找到日历 App", Toast.LENGTH_SHORT).show() }
+                                }.border(1.dp, Ui.Primary, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+                        }
+                    }
                 }
 
                 // ---- 播放录音 ----
@@ -1337,6 +1534,7 @@ private fun RecordCard(
                             if (r.translated && s.lang == "zh" && trans != null)
                                 DropdownMenuItem(text = { Text("复制韩文译文") }, onClick = { copy(trans, "韩文译文") })
                             DropdownMenuItem(text = { Text("复制原文") }, onClick = { copy(s.text, "原文") })
+                            DropdownMenuItem(text = { Text("修改这句") }, onClick = { menu = false; editSeg = i })
                             if (r.translated && trans != null)
                                 DropdownMenuItem(text = { Text("复制原文和译文") },
                                     onClick = { copy(s.text + "\n" + trans, "原文和译文") })
@@ -1357,30 +1555,19 @@ private fun RecordCard(
                             Toast.makeText(ctx, "正在按当前模式重新识别…", Toast.LENGTH_SHORT).show()
                             thread { Scanner.rerun(ctx.applicationContext, r) }
                         }
-                    }) {
+                    }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                         Text(" 重新识别", fontSize = 13.sp)
                     }
-                    Box {
-                        var copyMenu by remember { mutableStateOf(false) }
-                        TextButton(onClick = { copyMenu = true }) {
-                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Text(" 复制", fontSize = 13.sp)
-                        }
-                        DropdownMenu(expanded = copyMenu, onDismissRequest = { copyMenu = false }) {
-                            if (r.translated) DropdownMenuItem(text = { Text("只复制中文（译文）") }, onClick = {
-                                copyMenu = false
-                                clipboard.setText(AnnotatedString(r.toChineseText()))
-                                Toast.makeText(ctx, "已复制中文", Toast.LENGTH_SHORT).show()
-                            })
-                            DropdownMenuItem(text = { Text("复制全部（原文 + 译文）") }, onClick = {
-                                copyMenu = false
-                                clipboard.setText(AnnotatedString(r.toPlainText()))
-                                Toast.makeText(ctx, "已复制全部文字", Toast.LENGTH_SHORT).show()
-                            })
-                        }
+                    TextButton(onClick = { share = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Text(" 复制/分享", fontSize = 13.sp)
                     }
-                    TextButton(onClick = onDelete) {
+                    TextButton(onClick = { showNote = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Text(" 备注", fontSize = 13.sp)
+                    }
+                    TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 8.dp)) {
                         Icon(Icons.Filled.Delete, contentDescription = null, tint = Ui.Red, modifier = Modifier.size(17.dp))
                         Text(" 删除", fontSize = 13.sp, color = Ui.Red)
                     }
@@ -1399,10 +1586,10 @@ private fun SegmentRow(s: Segment, translated: Boolean) {
         }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
             // 大字：中文（中文原话，或其他语言的中文译文）；只识别模式下是原话
-            Text(s.mainLine(translated), fontSize = 15.sp, lineHeight = 22.sp, color = Ui.Ink)
+            androidx.compose.material3.Text(s.mainLine(translated), fontSize = 15.sp, lineHeight = 22.sp, color = Ui.Ink)
             // 小字：其他语言的原话；中文句子的韩文译文
             s.subLine(translated)?.let {
-                Text(it, fontSize = 13.sp, color = Ui.Sub, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
+                androidx.compose.material3.Text(it, fontSize = 13.sp, color = Ui.Sub, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
@@ -1503,5 +1690,134 @@ private fun LogUploadDialog(onDismiss: () -> Unit) {
                 TextButton(onClick = onDismiss) { Text("取消", color = Ui.Sub) }
             }
         }
+    )
+}
+
+
+/** 识别哪些电话：全部 / 只识别指定的人（从通话记录里选，或手动输入名字、号码） */
+@Composable
+private fun OnlyContactsDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val records by RecordStore.records.collectAsStateWithLifecycle()
+    var on by remember { mutableStateOf(Prefs.onlyMode(ctx)) }
+    var list by remember { mutableStateOf(Prefs.onlyList(ctx)) }
+    var input by remember { mutableStateOf("") }
+    val known = remember(records) { records.map { contactName(it.title) }.distinct().take(60) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp), containerColor = Ui.Card,
+        title = { Text("识别哪些电话", fontWeight = FontWeight.Bold, color = Ui.Ink) },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                listOf(false to "全部通话", true to "只识别指定的人（其他电话不识别，省额度）").forEach { (v, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { on = v }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = on == v, onClick = { on = v }); Text(label, fontSize = 14.sp, color = Ui.Ink)
+                    }
+                }
+                if (on) {
+                    Text("录音文件名里有这个名字或号码就会识别；「导入录音」不受影响。", fontSize = 12.sp, color = Ui.Sub,
+                        lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(input, { input = it }, singleLine = true, label = { Text("名字或电话号码") },
+                            modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            if (input.isNotBlank()) { list = list + input.trim(); input = "" }
+                        }) { Text("添加") }
+                    }
+                    (list + known).distinct().forEach { n ->
+                        Row(Modifier.fillMaxWidth().clickable { list = if (n in list) list - n else list + n },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = n in list, onCheckedChange = { list = if (it) list + n else list - n })
+                            androidx.compose.material3.Text(n, fontSize = 14.sp, color = Ui.Ink)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            DmButton("保存") {
+                if (on && list.isEmpty()) { Toast.makeText(ctx, "先选或输入要识别的人", Toast.LENGTH_SHORT).show(); return@DmButton }
+                Prefs.setOnly(ctx, on, list)
+                AppLog.w("识别哪些电话：" + if (on) "只识别 ${list.size} 个人" else "全部")
+                onDismiss()
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = Ui.Sub) } },
+    )
+}
+
+
+/** 复制 / 分享：一通或选中的几通电话 */
+@Composable
+private fun ShareDialog(recs: List<CallRecord>, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    fun done(msg: String) { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show(); onDismiss() }
+    AlertDialog(
+        onDismissRequest = onDismiss, shape = RoundedCornerShape(22.dp), containerColor = Ui.Card,
+        title = { Text(if (recs.size == 1) "复制 / 分享" else "分享 ${recs.size} 通电话", fontWeight = FontWeight.Bold, color = Ui.Ink) },
+        text = {
+            Column {
+                @Composable fun opt(title: String, sub: String, f: () -> Unit) {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = f).padding(vertical = 10.dp, horizontal = 4.dp)) {
+                        Text(title, fontSize = 15.sp, color = Ui.Ink)
+                        Text(sub, fontSize = 12.sp, color = Ui.Sub, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
+                if (recs.any { it.translated }) opt("只复制中文", "每句的中文（中文原话或中文译文）") {
+                    clip.setText(AnnotatedString(recs.sortedBy { it.id }.joinToString("\n\n") { it.toChineseText() })); done("已复制中文")
+                }
+                opt("复制全部", "名字、时间、摘要、原文和译文") {
+                    clip.setText(AnnotatedString(Share.textOf(recs))); done("已复制全部文字")
+                }
+                opt("分享文字", "发到 KakaoTalk、微信、短信、邮件") { onDismiss(); Share.shareText(ctx, recs) }
+                opt("导出成 txt 文件", "可以发送，或选「保存到文件」存到手机里") { onDismiss(); runCatching { Share.shareFile(ctx, recs) } }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("取消", color = Ui.Sub) } },
+    )
+}
+
+/** 备注 */
+@Composable
+private fun NoteDialog(r: CallRecord, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(r.note) }
+    AlertDialog(
+        onDismissRequest = onDismiss, shape = RoundedCornerShape(22.dp), containerColor = Ui.Card,
+        title = { Text("备注", fontWeight = FontWeight.Bold, color = Ui.Ink) },
+        text = {
+            OutlinedTextField(text, { text = it }, minLines = 3, maxLines = 8,
+                placeholder = { Text("例如：客户要的报价、下次回电时间") }, modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = { DmButton("保存") { RecordStore.update(r.copy(note = text.trim())); onDismiss() } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = Ui.Sub) } },
+    )
+}
+
+/** 修改识别结果：改原文和译文 */
+@Composable
+private fun EditSegmentDialog(r: CallRecord, i: Int, onDismiss: () -> Unit) {
+    val seg = r.segments[i]
+    var text by remember { mutableStateOf(seg.text) }
+    var trans by remember { mutableStateOf(seg.trans.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss, shape = RoundedCornerShape(22.dp), containerColor = Ui.Card,
+        title = { Text("修改这句", fontWeight = FontWeight.Bold, color = Ui.Ink) },
+        text = {
+            Column {
+                OutlinedTextField(text, { text = it }, label = { Text("原文") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                if (r.translated) OutlinedTextField(trans, { trans = it },
+                    label = { Text(if (seg.lang == "zh") "韩文译文" else "中文译文") }, minLines = 2,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            DmButton("保存") {
+                val segs = r.segments.toMutableList()
+                segs[i] = seg.copy(text = text.trim(), trans = if (r.translated) trans.trim().ifEmpty { null } else seg.trans)
+                RecordStore.update(r.copy(segments = segs)); onDismiss()
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = Ui.Sub) } },
     )
 }

@@ -3,7 +3,6 @@ package com.calltranscript.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,10 +36,12 @@ import kotlin.concurrent.thread
  */
 object MyApps {
     /** 图标, 名字, 手机/电脑, 介绍, 安装包名字前缀, 后缀（null = 本软件） */
-    data class App(val icon: Int, val name: String, val device: String, val desc: String, val prefix: String?, val ext: String)
+    data class App(val icon: Int, val name: String, val device: String, val desc: String, val prefix: String?, val ext: String,
+                   val repo: String = DM_REPO)
 
     val apps = listOf(
         App(R.mipmap.ic_launcher, "通话记录文案", "手机", "通话录音自动识别成文字，其他语言翻译成中文，中文翻译成韩文", null, "apk"),
+        App(R.drawable.dmfm_fg, "DM文件管理器", "手机", "文件管理、压缩包、清理、电脑连接：用电脑浏览器管理手机文件", "DM-files-", "apk", FM_REPO),
         App(R.drawable.dm_download, "DM download", "手机", "单独的下载器：多线程下载、断点续传、静音模式、m3u8", "DM-download-", "apk"),
         App(R.drawable.dm_browser, "DM browser", "手机", "单独的浏览器：网页视频检测、一键下载、广告拦截、整页翻译", "DM-browser-", "apk"),
         App(R.drawable.dm_player, "DM player", "手机", "单独的播放器：连续剧自动归组、看过记录、隐藏视频、快传", "DM-player-", "apk"),
@@ -49,11 +50,12 @@ object MyApps {
     )
 
     private const val DM_REPO = "serven918/download-manager"
+    private const val FM_REPO = "serven918/dm-file-manager"
     const val DM_RELEASE_PAGE = "https://github.com/$DM_REPO/tree/main/release"
 
     /** 在 release 文件夹里找最新的安装包，返回直接下载地址；找不到返回 null */
-    private fun findRelease(prefix: String, ext: String): String? = runCatching {
-        val c = URL("https://api.github.com/repos/$DM_REPO/contents/release?ref=main&t=${System.currentTimeMillis()}")
+    private fun findRelease(repo: String, prefix: String, ext: String): String? = runCatching {
+        val c = URL("https://api.github.com/repos/$repo/contents/release?ref=main&t=${System.currentTimeMillis()}")
             .openConnection() as HttpURLConnection
         c.connectTimeout = 10_000; c.readTimeout = 20_000
         c.setRequestProperty("Accept", "application/vnd.github+json")
@@ -65,7 +67,7 @@ object MyApps {
             val m = re.find(n) ?: continue
             if (best == null || Updater.cmp(m.groupValues[1], best) > 0) { best = m.groupValues[1]; name = n }
         }
-        name?.let { "https://github.com/$DM_REPO/raw/main/release/$it" }
+        name?.let { "https://github.com/$repo/raw/main/release/$it" }
     }.getOrNull()
 
     fun download(ctx: Context, app: App) {
@@ -77,11 +79,11 @@ object MyApps {
         Toast.makeText(ctx, "正在下载 ${app.name}（${app.device}）…", Toast.LENGTH_SHORT).show()
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         thread(name = "myapps") {
-            val url = findRelease(app.prefix, app.ext)
+            val url = findRelease(app.repo, app.prefix, app.ext)
             AppLog.w("我的软件：下载 ${app.name}（${app.device}）→ ${url ?: "没找到，打开下载页"}")
             main.post {
                 runCatching {
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url ?: DM_RELEASE_PAGE))
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url ?: "https://github.com/${app.repo}/tree/main/release"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
@@ -92,9 +94,9 @@ object MyApps {
 @Composable
 fun MyAppsDialog(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.92f).heightIn(max = 640.dp), shape = RoundedCornerShape(22.dp), color = Ui.Card) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 18.dp)) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(Modifier.fillMaxWidth().heightIn(max = 640.dp), shape = RoundedCornerShape(22.dp), color = Ui.Card) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("我的软件", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ui.Ink, modifier = Modifier.weight(1f))
                     Box(Modifier.size(36.dp).clip(CircleShape).background(Ui.Chip).clickable(onClick = onDismiss),
@@ -109,14 +111,19 @@ fun MyAppsDialog(onDismiss: () -> Unit) {
                         .background(if (me) green.copy(alpha = 0.12f) else Ui.Chip)
                         .then(if (me) Modifier.border(1.dp, green, RoundedCornerShape(14.dp)) else Modifier)
                         .clickable { onDismiss(); MyApps.download(ctx, app) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        if (me) AppIcon(44.dp)
-                        else Image(painterResource(app.icon), null, Modifier.size(44.dp))
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        when {
+                            me -> AppIcon(44.dp)
+                            app.icon == R.drawable.dmfm_fg -> Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF0E5A47))) {
+                                Image(painterResource(app.icon), null, Modifier.fillMaxSize()) }
+                            else -> Image(painterResource(app.icon), null, Modifier.size(44.dp))
+                        }
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(app.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Ink)
-                                Text(if (me) "正在用" else app.device, fontSize = 11.sp,
+                                androidx.compose.material3.Text(app.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Ink,
+                                    maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false))
+                                Text(if (me) "正在用" else app.device, fontSize = 11.sp, maxLines = 1, softWrap = false,
                                     color = if (me) Color.White else Ui.Sub,
                                     modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(20.dp))
                                         .background(if (me) green else Ui.Line).padding(horizontal = 7.dp, vertical = 1.dp))
@@ -124,8 +131,9 @@ fun MyAppsDialog(onDismiss: () -> Unit) {
                             Text(app.desc, fontSize = 12.sp, color = Ui.Sub, lineHeight = 16.sp, modifier = Modifier.padding(top = 3.dp))
                         }
                         Text(if (me) "更新" else "下载", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ui.Primary,
-                            modifier = Modifier.padding(start = 8.dp).border(1.dp, Ui.Primary, RoundedCornerShape(16.dp))
-                                .padding(horizontal = 12.dp, vertical = 5.dp))
+                            maxLines = 1, softWrap = false,
+                            modifier = Modifier.padding(start = 6.dp).border(1.dp, Ui.Primary, RoundedCornerShape(16.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                 }
             }

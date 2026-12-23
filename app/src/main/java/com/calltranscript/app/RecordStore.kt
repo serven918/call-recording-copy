@@ -21,8 +21,8 @@ data class Segment(val offsetMs: Long, val lang: String, val text: String, val t
     /** 小字显示的一行：其他语言显示原话；中文显示韩文译文 */
     fun subLine(translated: Boolean): String? = when {
         !translated -> null
-        lang == "zh" -> t?.let { "韩文：$it" }
-        t == null -> "$text（还没翻译，点「重新识别」）"
+        lang == "zh" -> t?.let { Tr.t("韩文：") + it }
+        t == null -> text + Tr.t("（还没翻译，点「重新识别」）")
         else -> text
     }
 }
@@ -36,7 +36,20 @@ data class CallRecord(
     val engine: String = "offline",     // online = 在线识别；offline = 旧版离线识别（可重新识别）
     val translated: Boolean = true,     // false = 只识别模式（不翻译）
     val audioDeleted: Boolean = false,  // 手机里的录音文件已被删除（文字记录保留）
+    val starred: Boolean = false,       // 收藏
+    val note: String = "",              // 备注
+    val summary: String? = null,        // AI 通话摘要（2～3 句要点）
+    val items: List<CallItem> = emptyList(),   // 通话里提到的时间、地点、金额、待办
 ) {
+    /** 搜索用：名字、号码、备注、摘要、每句原文和译文 */
+    fun matches(q: String): Boolean {
+        if (q.isBlank()) return true
+        val k = q.trim()
+        return title.contains(k, true) || note.contains(k, true) || summary.orEmpty().contains(k, true) ||
+            items.any { it.text.contains(k, true) } ||
+            segments.any { it.text.contains(k, true) || it.trans.orEmpty().contains(k, true) }
+    }
+
     /** 只复制中文：每句的中文（中文原话或中文译文） */
     fun toChineseText(): String = buildString {
         appendLine(title)
@@ -54,6 +67,12 @@ data class CallRecord(
         }
     }.trim()
 }
+
+/**
+ * 通话里提到的事项。kind：time 时间 / place 地点 / money 金额 / todo 待办；
+ * at = 时间换算成的毫秒（能确定日期时间时才有，用来加到日历）
+ */
+data class CallItem(val kind: String, val text: String, val at: Long? = null)
 
 /** 语言代码 → 中文简称（主流语言） */
 fun langLabel(lang: String) = when (lang) {
@@ -117,6 +136,12 @@ object RecordStore {
             .put("translated", r.translated)
             .put("audioDeleted", r.audioDeleted)
         if (r.src != null) json.put("src", r.src)
+        if (r.starred) json.put("starred", true)
+        if (r.note.isNotEmpty()) json.put("note", r.note)
+        if (r.summary != null) json.put("summary", r.summary)
+        if (r.items.isNotEmpty()) json.put("items", JSONArray().apply {
+            r.items.forEach { put(JSONObject().put("kind", it.kind).put("text", it.text).apply { if (it.at != null) put("at", it.at) }) }
+        })
         File(dir, "$id.json").writeText(json.toString())
         reload()
     }
@@ -139,6 +164,27 @@ object RecordStore {
         reload()
     }
 
+    /** 备份：全部记录的原始 JSON */
+    @Synchronized
+    fun exportJson(): JSONArray = JSONArray().apply {
+        dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().forEach { f -> runCatching { put(JSONObject(f.readText())) } }
+    }
+
+    /** 恢复：已有的同一条记录（同一个 id）不覆盖；返回新加的条数 */
+    @Synchronized
+    fun importJson(arr: JSONArray): Int {
+        var n = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val r = runCatching { parse(o) }.getOrNull() ?: continue
+            val f = File(dir, "${r.id}.json")
+            if (f.exists()) continue
+            f.writeText(o.toString()); n++
+        }
+        reload()
+        return n
+    }
+
     private fun parse(o: JSONObject): CallRecord {
         val arr = o.getJSONArray("segments")
         val segs = (0 until arr.length()).map {
@@ -155,6 +201,13 @@ object RecordStore {
             src = if (o.has("src")) o.getString("src") else null,
             engine = o.optString("engine", "offline"),
             translated = o.optBoolean("translated", true),
-            audioDeleted = o.optBoolean("audioDeleted", false))
+            audioDeleted = o.optBoolean("audioDeleted", false),
+            starred = o.optBoolean("starred", false),
+            note = o.optString("note", ""),
+            summary = if (o.has("summary")) o.getString("summary") else null,
+            items = o.optJSONArray("items")?.let { a ->
+                (0 until a.length()).map { val x = a.getJSONObject(it)
+                    CallItem(x.optString("kind", "todo"), x.optString("text"), if (x.has("at")) x.getLong("at") else null) }
+            } ?: emptyList())
     }
 }

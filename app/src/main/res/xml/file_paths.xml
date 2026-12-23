@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 下载的更新安装包（交给系统安装程序） -->
+<!-- 下载的更新安装包（交给系统安装程序）；分享、导出的通话文字 -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="share" path="share/" />
 </paths>

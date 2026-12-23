@@ -88,7 +88,7 @@ object Scanner {
         val since = Prefs.since(ctx)
         val done = Prefs.processed(ctx)
         return findCallRecordings(ctx).filter {
-            it.dateMs >= since && it.key !in done && Prefs.failedDue(ctx, it.key)
+            it.dateMs >= since && it.key !in done && Prefs.failedDue(ctx, it.key) && Prefs.wantContact(ctx, it.title)
         }.sortedBy { it.dateMs }
     }
 
@@ -168,8 +168,11 @@ object Scanner {
                 // 第一次失败时连续重试 10 次；之后每小时自动重试时只快速试 3 次
                 val retries = if (r.key in Prefs.failed(ctx)) 3 else MAX_RETRY
                 val segs = withRetries(ctx, r.title, retries) { recognize(ctx, r.uri, r.title, translate) }
-                RecordStore.save(CallRecord(r.dateMs, r.title, durationOf(ctx, r.uri), segs,
-                    src = r.uri.toString(), engine = "online", translated = translate))
+                var rec = CallRecord(r.dateMs, r.title, durationOf(ctx, r.uri), segs,
+                    src = r.uri.toString(), engine = "online", translated = translate)
+                rec = withSummary(ctx, rec)
+                RecordStore.save(rec)
+                Usage.addCall(ctx, rec.durationMs)
                 Prefs.markProcessed(ctx, r.key)
                 Prefs.unmarkFailed(ctx, r.key)
                 AppLog.w("识别成功：${AppLog.rec(r.dateMs)} ${segs.size} 句，${Engine.provider(ctx)}" + if (translate) " + 翻译" else "")
@@ -219,8 +222,9 @@ object Scanner {
                     ?: throw IllegalStateException("找不到原始录音文件，可能已被删除")
                 val translate = Prefs.mode(ctx) != Prefs.MODE_RECOGNIZE && Engine.canTranslate(ctx)
                 val segs = withRetries(ctx, rec.title, retries) { recognize(ctx, uri, rec.title, translate) }
-                RecordStore.update(rec.copy(segments = segs, src = uri.toString(), engine = "online",
-                    translated = translate))
+                RecordStore.update(withSummary(ctx, rec.copy(segments = segs, src = uri.toString(), engine = "online",
+                    translated = translate, summary = null, items = emptyList())))
+                Usage.addCall(ctx, rec.durationMs)
                 _lastError.value = null
             } catch (e: Exception) {
                 Log.e(TAG, "rerun failed", e)
@@ -229,6 +233,26 @@ object Scanner {
             } finally {
                 _status.value = Status.Idle
             }
+        }
+    }
+
+    /** 识别完自动生成摘要（设置里可以关）；摘要失败不影响识别结果 */
+    private fun withSummary(ctx: Context, r: CallRecord): CallRecord {
+        if (!Summary.auto(ctx) || r.segments.isEmpty()) return r
+        _status.value = Status.Working(contactName(r.title), "生成通话摘要")
+        return runCatching { Summary.make(ctx, r) }.getOrElse {
+            AppLog.w("通话摘要失败：${AppLog.rec(r.id)} ${it.message}"); r
+        }
+    }
+
+    /** 手动点「生成摘要」 */
+    fun summarize(ctx: Context, rec: CallRecord): String? {
+        if (!isOnline(ctx)) return "没有网络，请联网后再试"
+        return try {
+            RecordStore.update(Summary.make(ctx, rec)); null
+        } catch (e: Exception) {
+            AppLog.w("通话摘要失败：${AppLog.rec(rec.id)} ${e.message}")
+            "生成摘要失败：" + friendly(e)
         }
     }
 

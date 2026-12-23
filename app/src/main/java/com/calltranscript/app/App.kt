@@ -9,6 +9,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLog.init(this)
+        Tr.init(this)
         RecordStore.init(this)
         ThemePrefs.init(this)
         val nm = getSystemService(NotificationManager::class.java)
@@ -108,4 +109,18 @@ object Prefs {
         val s = processed(ctx).toMutableSet().apply { add(key) }
         sp(ctx).edit().putStringSet("processed", s).apply()
     }
+
+    /** 只识别指定的人：打开后自动识别只处理名单里的联系人（名字或号码，录音文件名里包含就算） */
+    fun onlyMode(ctx: Context) = sp(ctx).getBoolean("only_mode", false)
+    fun onlyList(ctx: Context): Set<String> = sp(ctx).getStringSet("only_list", emptySet())!!
+    fun setOnly(ctx: Context, on: Boolean, list: Set<String>) =
+        sp(ctx).edit().putBoolean("only_mode", on).putStringSet("only_list", list).apply()
+    fun wantContact(ctx: Context, title: String): Boolean {
+        if (!onlyMode(ctx)) return true
+        val l = onlyList(ctx)
+        if (l.isEmpty()) return true
+        val digits = title.filter { it.isDigit() }
+        return l.any { k -> title.contains(k, true) || (k.count { it.isDigit() } >= 4 && digits.contains(k.filter { it.isDigit() })) }
+    }
 }
+

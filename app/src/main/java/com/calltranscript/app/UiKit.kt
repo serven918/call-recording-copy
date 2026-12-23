@@ -92,7 +92,8 @@ fun AppTheme(content: @Composable () -> Unit) {
             navigationBarStyle = if (p.dark) androidx.activity.SystemBarStyle.dark(t)
                 else androidx.activity.SystemBarStyle.light(t, t))
     }
-    CompositionLocalProvider(LocalPalette provides p) {
+    val lang by Tr.langFlow.collectAsState()
+    CompositionLocalProvider(LocalPalette provides p, LocalLang provides lang) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
 }
@@ -310,7 +311,7 @@ fun Avatar(name: String, size: Dp = 40.dp) {
     val c = Color(palette[Math.floorMod(name.hashCode(), palette.size)])
     val ch = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
     Box(Modifier.size(size).background(c.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
-        Text(ch, color = c, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold)
+        androidx.compose.material3.Text(ch, color = c, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -339,10 +340,13 @@ fun contactName(title: String): String {
 fun dayTitle(dayStart: Long): String {
     val cal = Calendar.getInstance()
     val today = cal.apply { timeInMillis = System.currentTimeMillis() }.startOfDay()
-    val week = arrayOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
+    val ko = Tr.langFlow.value == "ko"
+    val week = if (ko) arrayOf("(일)", "(월)", "(화)", "(수)", "(목)", "(금)", "(토)")
+        else arrayOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
     val c = Calendar.getInstance().apply { timeInMillis = dayStart }
     val sameYear = c.get(Calendar.YEAR) == Calendar.getInstance().get(Calendar.YEAR)
-    val date = SimpleDateFormat(if (sameYear) "M月d日" else "yyyy年M月d日", Locale.CHINA).format(Date(dayStart))
+    val date = SimpleDateFormat(if (ko) (if (sameYear) "M월 d일" else "yyyy년 M월 d일")
+        else if (sameYear) "M月d日" else "yyyy年M月d日", Locale.CHINA).format(Date(dayStart))
     val wd = week[c.get(Calendar.DAY_OF_WEEK) - 1]
     return when ((today - c.startOfDay()) / 86_400_000L) {
         0L -> "今天 · $date $wd"
