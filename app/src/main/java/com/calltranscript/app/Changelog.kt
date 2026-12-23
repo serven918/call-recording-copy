@@ -5,6 +5,10 @@ object Changelog {
     data class Entry(val version: String, val date: String, val items: List<String>)
 
     val entries: List<Entry> = listOf(
+        Entry("3.6", "2026-12-23", listOf(
+            "打开软件自动更新：发现新版本马上自动下载，下载完自动打开安装界面，点「安装」就好（安卓规定安装要点一下，不能完全自动）",
+            "后台已经下载好的新版本，打开软件时直接弹出安装界面",
+        )),
         Entry("3.5", "2026-12-23", listOf(
             "修好「我的软件」里 DM download、DM browser、DM player 下载不了的问题（改从 DM 的公开下载页下载）",
         )),

@@ -1,12 +1,21 @@
 {
-  "versionCode": 26,
-  "versionName": "3.5",
+  "versionCode": 27,
+  "versionName": "3.6",
   "date": "2026-12-23",
-  "apk": "apk/CallTranscript-v3.5.apk",
+  "apk": "apk/CallTranscript-v3.6.apk",
   "notes": [
-    "修好「我的软件」里 DM download、DM browser、DM player 下载不了的问题（改从 DM 的公开下载页下载）"
+    "打开软件自动更新：发现新版本马上自动下载，下载完自动打开安装界面，点「安装」就好（安卓规定安装要点一下，不能完全自动）",
+    "后台已经下载好的新版本，打开软件时直接弹出安装界面"
   ],
   "changelog": [
+    {
+      "version": "3.6",
+      "date": "2026-12-23",
+      "items": [
+        "打开软件自动更新：发现新版本马上自动下载，下载完自动打开安装界面，点「安装」就好（安卓规定安装要点一下，不能完全自动）",
+        "后台已经下载好的新版本，打开软件时直接弹出安装界面"
+      ]
+    },
     {
       "version": "3.5",
       "date": "2026-12-23",

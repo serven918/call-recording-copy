@@ -82,14 +82,28 @@ object Updater {
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
 
     /** 回到界面时调用：距上次检查超过 10 分钟就再查一次（和 DM 一样） */
+    /**
+     * 打开软件自动更新（用户 12-23 要求）：有新版本就马上开始下载，下载完自动打开安装界面；
+     * 后台已经下载好的，打开软件时直接打开安装界面。安卓规定安装要用户点一下「安装」，不能完全静默。
+     */
     fun checkOnOpen(ctx: Context) {
         restore(ctx)
         val now = System.currentTimeMillis()
+        when (val st = _state.value) {
+            is State.Ready -> {
+                // 用户在安装界面点了取消：2 分钟内不再弹，免得一直弹
+                if (now - lastAutoInstall > 2 * 60_000L) { lastAutoInstall = now; AppLog.w("打开软件：自动安装 v${st.info.versionName}"); install(ctx, st.file) }
+                return
+            }
+            is State.Available -> { AppLog.w("打开软件：自动下载 v${st.info.versionName}"); download(ctx, st.info); return }
+            is State.Checking, is State.Downloading -> return
+            else -> {}
+        }
         if (now - lastCheck < 10 * 60_000L) return
-        if (_state.value.let { it is State.Checking || it is State.Downloading || it is State.Ready }) return
         lastCheck = now
-        check(ctx, silent = true)
+        check(ctx, silent = true, autoDownload = true, openInstaller = true)
     }
+    @Volatile private var lastAutoInstall = 0L
 
     /** 后台任务调用：最多每 6 小时查一次，有新版本就先在后台下载好 */
     fun backgroundCheck(ctx: Context) {
@@ -118,7 +132,7 @@ object Updater {
     }
 
     /** 检查是否有新版本（后台线程） */
-    fun check(ctx: Context, silent: Boolean = false, autoDownload: Boolean = false) {
+    fun check(ctx: Context, silent: Boolean = false, autoDownload: Boolean = false, openInstaller: Boolean = false) {
         val s = _state.value
         if (s is State.Checking || s is State.Downloading) return
         if (!silent) _state.value = State.Checking
@@ -137,7 +151,7 @@ object Updater {
                     else -> {
                         if (_state.value !is State.Available) AppLog.w("检查更新：发现新版本 v${info.versionName}" + if (beta(ctx)) "（测试版）" else "")
                         _state.value = State.Available(info)
-                        if (autoDownload) download(ctx, info, auto = true)
+                        if (autoDownload) download(ctx, info, auto = !openInstaller)
                     }
                 }
             } catch (e: Exception) {
@@ -199,7 +213,7 @@ object Updater {
                     sp(ctx).edit().putString("update_file", file.path)
                         .putString("update_info", infoJson(info).toString()).apply()
                     _state.value = State.Ready(info, file, auto)
-                    if (auto) notifyReady(ctx, info) else install(ctx, file)
+                    if (auto) notifyReady(ctx, info) else { lastAutoInstall = System.currentTimeMillis(); runCatching { install(ctx, file) } }
                     return@thread
                 } catch (e: Exception) {
                     Log.w("Updater", "download from $base failed", e)
